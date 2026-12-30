@@ -54,7 +54,7 @@ _words_put(uint32_t offset, const uint16_t *words, uint32_t count, uint32_t all)
 
 /* The DSP runs while the steps are written, and may take a sample between two words of one: the word that reads or writes
  * sound RAM goes last, when the step already has its NOFL and its address. In the registers' order, a program that writes
- * its words as they are wrote a float for one sample, and the other way round: 1 to 3 loads of 200 left that word in the
+ * its words as they are wrote a float for one sample, and the other way round: 1 to 6 loads of 200 left that word in the
  * ring on the native, heard an echo later. */
 static void
 _steps_put(const uint16_t *words, uint32_t count)

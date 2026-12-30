@@ -1799,8 +1799,9 @@ extern void light_flat_rule_set(light_flat_rule_t rule, light_id_t id);
  * VDP1 User's Manual ST-013-R3, §6.3), those with MSB ON, and those of codes
  * that aren't RGB (a sprite of a colour bank, a polygon whose colour has bit 15
  * clear). Such a face's command keeps its mode and its mesh's own CMDGRDA:
- * RENDER_FLAGS_LIGHTING lights no face of a mesh with the cue on. A sprite of a lookup table takes the cue,
- * so a program that cues one gives its table RGB codes. near and far are distances in front of the eye, in units, near less
+ * RENDER_FLAGS_LIGHTING lights no face of a mesh with the cue on. A sprite of
+ * a lookup table takes the cue, so a program that cues one gives its table RGB
+ * codes. near and far are distances in front of the eye, in units, near less
  * than far. A face's depth is the sort list it is sorted into (its sort type
  * over its corners; a cut face's quads each their own), 0 at the near plane
  * and the last at the far plane (render_near_level_set,

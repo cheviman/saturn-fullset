@@ -146,6 +146,13 @@ other program meanwhile.
 `scsp_sound_dsp_ring_take` gives its ring buffer sound RAM (before the samples), `scsp_dsp_program_load` loads its words, and
 `scsp_sound_dsp_send_set` and `scsp_sound_dsp_return_set` say how much of each slot goes in and how loud it comes out: without
 both nothing is heard. The DSP runs one program, and the last one started has it: the CD's level or the effect.
+Write the program in text and let `saturn_add_scsp_program(<program> echo.scsp)` assemble it (`satscsp`, #1240): what
+the DSP would do otherwise than the source reads stops the build with its line. A program that keeps floats in its
+ring says `SCSP_DSP_RING_SILENCE_FLOAT` in `ring_silence`; the assembler puts it by itself.
+
+**Sounds with a place** (`scsp/place.h`, #1242): `scsp_place_source_play` plays a sound on a slot from where it is,
+and `scsp_place_sources_update`, once a frame, gives every source its level, pan, pitch (Doppler) and send from the
+listener's place and right axis. Never work the pan and the distance out by hand.
 
 A slot plays a sample at any rate from 44100 / 256 Hz to its own 44,100 Hz (OCT and FNS, ST-077-R2 p. 73), so a sample
 needs only the rate its content uses: half the rate is half the sound RAM. `RATE auto` finds it at build time

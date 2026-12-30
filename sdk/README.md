@@ -1764,6 +1764,10 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/baked.py build/sdk/tests/mic3d/mic3d_baked_control.cue --control
    ```
 
+   `OCCLUSION <distance>` darkens the lamps' ambient on each corner by how much of the model stands round it within
+   that distance, in the model's units (#1247). Only the corners carry light, so a dark one fades across its whole
+   face: a large face wants to be cut. A long distance on a model of thousands of faces takes minutes on the PC.
+
    A lamp of that list can name a group, and `lamp_group_set` gives the group a level while the program runs (#1010): it
    writes the lookup tables of the 16-colour faces the group lights, a table for each of 8 lights and each picture's table
    at most, however many the faces. `<SYMBOL>_LAMPS_<GROUP>_WORDS` is that number, and satasset prints it. A face follows
@@ -1777,6 +1781,16 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/mic3d/lamps.py build/sdk/tests/mic3d/mic3d_lamps.cue
    py sdk/tests/mic3d/lamps.py build/sdk/tests/mic3d/mic3d_lamps_control.cue --control
+   ```
+
+   `LIGHT_TABLES <count>` multiplies the light into the lookup tables of the 16-colour faces too (#1245), so their
+   darker and brighter dots are right; `<count>` tables at most for the faces, 32 bytes each, and the groups' besides.
+   `light_tables` draws a room both ways; the control makes both the same. `light_shade` is a room with `OCCLUSION`:
+
+   ```
+   py sdk/tests/light_tables/light_tables.py build/sdk/tests/light_tables/light_tables.cue
+   py sdk/tests/light_tables/light_tables.py build/sdk/tests/light_tables/light_tables_control.cue   # must fail
+   py sdk/tests/light_tables/light_tables.py build/sdk/tests/light_tables/light_shade.cue --look
    ```
 
    satasset makes a model's levels of detail from the model itself (#1015): `LEVEL_FACES 100 66 28` gives three more
@@ -2134,6 +2148,14 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/cue_colors.py build/sdk --costs
    ```
 
+   The faces the Gouraud cue leaves alone (#1237): `mic3d_cue_modes` draws 13 kinds of face with the cue and without
+   it, and the lists are compared command by command. The control's cue takes every face:
+
+   ```
+   py sdk/tests/mic3d/cue_modes.py build/sdk
+   py sdk/tests/mic3d/cue_modes.py build/sdk --control
+   ```
+
    `render_meshes_post()` and `render_meshes_wait()` (#1140) give the whole list to the slave: the post returns at once, the
    program runs its own logic, and the wait ends the list, the same commands as on one CPU. `mic3d_many`'s last mode draws the
    same 100 meshes that way and shows what the post, the wait and `render_end` take and what the master has free between them;
@@ -2179,7 +2201,7 @@ come on top of this (the SDK milestone's issues).
    native's; `--console` checks those two pairs. Since #928 and #931 (21-12-2026) `mic3d_dual` still gives its pair, and
    `mic3d_dual_stale` another one (A6174C1A and AC6E7D26, equal in 0 of 32), which changes with the build (libmic3d's
    change without the job system's gives 98F96FEB and 79D923CA): what the slave reads stale is what its cache happened
-   to keep. `//?` The console hasn't run that disc, so `--stale --console` fails until it does. `mic3d_dual_costs` (#328) also times the split's hand-off on page 1:
+   to keep. `//?` The console hasn't run that disc, and since #1174 the photo of `mic3d_dual` is of older lists too: both `--console` runs end 77, waiting for the console, until it has run today's discs (#1256). `mic3d_dual_costs` (#328) also times the split's hand-off on page 1:
    the master's wait for the slave, its own work, the job system's purges, the slave's start from the master's
    notification (its FRT's input capture) and render.c's purges of the slave's half timed apart;
    `dual.py --costs` prints the same, by step and as page 1 does. `mic3d_dual_costs_pad`, its control, holds the slave
@@ -2462,7 +2484,9 @@ from a folder with a long path (`python3 sdk/tests/disc_many.py --janus <folder>
 
 A 2D game's logic builds with the PC's compiler too and plays there with no window, the buttons from a text file:
 `find_package(Janus COMPONENTS host)` and `saturn_add_host` ([`host/README.md`](host/README.md), #27). It is for
-iterating on the logic, not for judging it. Its check compares gamemath and EMBER TIDE's variables with the Saturn's:
+iterating on the logic, not for judging it. Its check compares gamemath and EMBER TIDE's variables with the Saturn's.
+Its gamemath lines also count the answers of `fix16_lerp`, `fix16_lerp8` and `fix16_round_int32_to` that aren't the exact
+one, and any such answer fails it:
 
 ```
 python3 sdk/tests/host.py --host-tools build/tools
@@ -2868,6 +2892,16 @@ scsp_sound_change_t changes[2] = {
 };
 
 (void)scsp_sound_changes_set(changes, 2);
+```
+
+Sounds with a place (#1242): `<scsp/place.h>` works out each slot's level, pan, pitch (Doppler) and DSP send from
+where the listener and each source are. Play a source with `scsp_place_source_play()`, move its `position` and
+`velocity`, and call `scsp_place_sources_update()` once a frame. [`samples/sound_place`](samples/sound_place) moves
+three in 3D; `tests/sound_place.py` reads left, right and the pitch in the recording, and its control gives the
+listener the wrong axis:
+
+```
+python3 sdk/tests/sound_place.py build/sdk
 ```
 
 `tests/sound_pitch.py` reads each step's frequency in the audio, that no change jumps further than the sine's own slope,
@@ -3529,6 +3563,20 @@ heard as before. Nothing holds the sum of what goes in by one MIXS: two slots at
 (ST-077-R2 p. 84). To change one effect for another, the returns go to 0 first, since the outputs aren't right while the
 steps are written (p. 81). A program without the driver uses `scsp_dsp_program_load` the same, and writes ISEL, IMXL, EFSDL and
 EFPAN in the slots' words itself (`scsp/slot.h`).
+
+A program is written in text and assembled by `satscsp` ([`tools/scsp_dsp/README.md`](../tools/scsp_dsp/README.md),
+#1240): in CMake, `saturn_add_scsp_program(<program> echo.scsp)`, and in C, `static const scsp_dsp_program_t echo =
+ECHO_PROGRAM;`.
+
+The ring is cleared with the program's `ring_silence` (#1238): 0 for one that keeps words as they are (NOFL),
+`SCSP_DSP_RING_SILENCE_FLOAT` for one that keeps floats, where 0 is half of full scale;
+`scsp_dsp_program_ring_silence_get` reads it from the steps of one that doesn't say. TEMP and MEMS are cleared too.
+What the outputs held stays until a step writes them. The check of this, [`tests/dsp_silence`](tests/dsp_silence),
+native only:
+
+```
+python3 sdk/tests/dsp_silence.py build/sdk
+```
 
 **The DSP runs one program: the one loaded last has it.** Loading an effect takes out the CD's level meter, and
 `scsp_cd_level_start` takes out the effect.

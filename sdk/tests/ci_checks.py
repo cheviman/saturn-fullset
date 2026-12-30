@@ -358,6 +358,8 @@ def checks(args):
 		Check("cd_store (#1222)", [PY, "sdk/tests/cd_store.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("cell_cache (#1223)", [PY, "sdk/tests/cell_cache/cell_cache.py", f"{B}/sdk/tests/cell_cache"] + emu, needs_bios=True),
 		Check("save_pack (#1226)", [PY, "sdk/tests/save_pack.py", f"{B}/sdk/tests/save_pack"] + emu, needs_bios=True),
+		Check("dsp_silence (#1238)", [PY, "sdk/tests/dsp_silence.py", f"{B}/sdk"] + emu, needs_bios=True),
+		Check("sound_place (#1242)", [PY, "sdk/tests/sound_place.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("cpu_dual_restart (#1089)", [PY, "sdk/tests/cpu_dual_restart.py", f"{B}/sdk/tests/cpu_dual_restart"] + emu,
 			needs_bios=True),
 		Check("cpu_sync_mutex (#1121)", [PY, "sdk/tests/cpu_sync_mutex.py", f"{B}/sdk/tests/cpu_sync_mutex"] + emu,

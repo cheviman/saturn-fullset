@@ -233,7 +233,8 @@ command_asm(const char *input, const char *output_c, const char *output_h, const
 	fprintf(fh, "\t\t.madrs = %s%s, \\\n", program.address_count ? symbol : "0", program.address_count ? "_madrs" : "");
 	fprintf(fh, "\t\t.steps = %s_steps, \\\n", symbol);
 	fprintf(fh, "\t\t.coef_count = %s_COEFS, \\\n\t\t.madrs_count = %s_ADDRESSES, \\\n", upper, upper);
-	fprintf(fh, "\t\t.step_count = %s_STEPS, \\\n\t\t.rbl = %s_RBL \\\n\t}\n\n", upper, upper);
+	fprintf(fh, "\t\t.step_count = %s_STEPS, \\\n\t\t.rbl = %s_RBL, \\\n\t\t.ring_silence = %s_RING_SILENCE \\\n\t}\n\n",
+		upper, upper, upper);
 	if (program.coef_count != 0) {
 		fprintf(fh, "extern const uint16_t %s_coef[%s_COEFS];\n", symbol, upper);
 	}

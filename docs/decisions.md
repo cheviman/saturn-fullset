@@ -18845,3 +18845,67 @@ b5ec28f54 against 88c984285, both on saturn-chevoz f3ef7547, on Windows, with th
 - **Not taking the character from inside the handler** (a hook between steps and in the DMA's waits): it costs every
   program, moves the writes after it, and still doesn't reach inside the program's callbacks, which have no bound, so the
   limit couldn't be raised with any certainty. Polling and the DMAC take every rate.
+
+### The Gouraud depth cue leaves some faces alone (#1237, 30-12-2026)
+
+- Shadow, MSB ON and faces of codes that aren't RGB (ST-013-R3, 6.3) are drawn as with the cue off, not darkened:
+  colour calculation 5 is prohibited, and the VDP1 calculates colour on RGB codes alone. A lookup-table sprite is
+  cued, its entries not read, since they are in VDP1 VRAM. 20 to 22 cycles more a cued face on the emulator.
+
+### A DSP program says what its ring is silent with (#1238, 30-12-2026)
+
+- The load fills the ring with the program's word, 0000H left out. Without NOFL a word is a float, and 0000H is half
+  of full scale there; `scsp_dsp_program_ring_silence_get()` reads it from the steps (a read of the ring without
+  NOFL), which is how libsgl knows it for an effect. A program that reads both ways has no silent word: the floats' is
+  given.
+- TEMP and MEMS are cleared by the load (ST-077-R2 p. 107 gives the CPU their writes). EFREG isn't: it isn't known to
+  be writable, so an output a new program doesn't write keeps the old one's value.
+- Each step's third word (the accesses) is written after the other three: the DSP runs meanwhile, and in the
+  registers' order 1 to 6 loads of 200 left a word in the ring in the wrong format on the native.
+- `//?` The float format is the native's; `tests/dsp_silence`'s `dsp_float` disc asks the console.
+
+### The SCSP DSP's assembler takes a step's bits from the emulator, and is strict (#1240, 30-12-2026)
+
+- ST-077-R2 has no table of a step's bits nor of when in a step things happen: they are saturn-chevoz's (`//?` in
+  `tools/scsp_dsp/scsp_dsp_isa.h`). Sound RAM only at odd steps is Janus's convention over the manual's 64 accesses
+  for 128 steps (p. 21), which doesn't say which of each two.
+- A step that takes what the one before left after a step with no product is refused: it would take TEMP 0 x FRC +
+  TEMP 0. What is from before (another program's MEMS) is said with `.keeps`.
+- Measured: the echo and the CD meter's programs written for it are the hand-written ones' words, byte for byte.
+
+### A lerp cuts its sum once (#1239, 30-12-2026)
+
+- `fix16_lerp` and `fix16_lerp8` add their two 64-bit products and cut once: between a and b for t from 0 to 1.0, a
+  when b is a. Not `a + fix16_mul(b - a, t)`: b - a doesn't fit 32 bits for values far apart. Not `MAC.L`: it needs
+  the operands in memory and the S bit at a known value, for two products that `DMULS.L` takes from registers. One
+  cycle a call more, measured in the emulator. The idea of cutting once is SH2ZAM's (MIT); the code is ours.
+
+### Sounds with a place (#1242, 30-12-2026)
+
+- A module of its own over the public calls; the driver learns nothing. It reads the slots' take count, as
+  `scsp_pcm.c` does, so a slot given to another sound is let go.
+- Pan: constant power from the sine off the listener's middle plane; DIPAN's nearest step, and TL gives back 8 log2(1
+  + 2^-step) so the power is the same at every step. The other way, DIPAN alone with one side whole, is 3 dB louder in
+  front than at a side.
+- Measured on the emulator (`sound_place.py`): the 44 positions within 4 % of the tables; 670 to 835 SH-2 cycles a
+  source to work out, 1,292 with the commands queued, some 9 % of an NTSC frame for 32 that all move. `//?` Not on the
+  console.
+
+### Light baked into a model: the ambient's occlusion, and lit lookup tables (#1247, #1245, 30-12-2026)
+
+- **The occlusion is a count of rays** (#1247): 812 directions of the cosine-weighted half sphere, so the result is a
+  ratio of two whole numbers and no library's sine or order of sums enters. The ambient is times the open part; the
+  lamps' light is not. A direction behind the face's plane isn't counted, or a smooth convex body darkens itself. It
+  tries every face near a corner: 2,688 faces take 9 s with a short distance and 8 minutes with one that reaches the
+  whole model.
+- **The light multiplies the table; the Gouraud table carries the rest** (#1245). Against the light in floating point
+  the error falls from 3.68 to 0.46 of 31 in the mean (14.2 to 3.4 at most). It is an option and not the default:
+  faces of other tables meet with a step of about 1 of 31 (4 at most) where one table's don't, and it costs tables:
+  992 to 3,520 bytes in the test's room, most of them the lamp groups', which the count doesn't bound.
+
+### libsgl's slLookAt straight up or down (#1254, 30-12-2026)
+
+- With no horizontal distance SGL's two quotients of 0 by 0 are 7FFFFFFF and 80000001, and its view is the formula
+  with them (`spec/sgl/math.md`'s records). It is an error of SGL's, so it is an exception in libsgl, with angle 0,
+  and gamemath still refuses a view with no yaw. The six rows of `sgl_math.py` that still differ need arithmetic that
+  `spec/` says isn't found.

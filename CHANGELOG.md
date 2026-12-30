@@ -13,6 +13,25 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **Sounds with a place** (`scsp_place_*`, `<janus/scsp/place.h>`, #1242): from where the listener and each source are
+  and how they move, each slot's level (a near and a far distance, inverse or linear between them), pan, pitch
+  (Doppler, off unless a speed of sound is given) and, if wanted, its send to the DSP by distance.
+  `scsp_place_sources_update()` once a frame queues what changed in one `scsp_sound_changes_set()`. Sample
+  `samples/sound_place`.
+- **An assembler for the SCSP's DSP** (`satscsp`, `saturn_add_scsp_program`, #1240): a program written by operations
+  or by the names of a step's fields, with macros, into the parts of `scsp_dsp_program_t`. What the hardware would do
+  otherwise than the source reads is refused with its line (`tools/scsp_dsp/README.md`). The bits of a step and the
+  order within it are the native emulator's: the manual gives neither.
+- **The word a DSP program's ring is silent with** (`scsp_dsp_program_t`'s `ring_silence`,
+  `SCSP_DSP_RING_SILENCE_FLOAT` and `scsp_dsp_program_ring_silence_get()`, `scsp/dsp.h`, #1238): 0 when left out, as
+  before; a program that stores floats needs 6000H.
+- **Ambient light darkened where the model stands round a corner** (`satasset mesh --occlusion <distance>`,
+  `saturn_add_asset`'s `OCCLUSION`, #1247), baked with `--lamps`'s ambient: the corners of a room and the foot of a
+  column. Nothing on the console for a mesh that already has baked light. Off by default.
+- **Baked light multiplied into the lookup tables** of textures of 16 colours (`satasset mesh --light-tables <count>`,
+  `saturn_add_asset`'s `LIGHT_TABLES`, #1245): a shaded face keeps its picture's contrast. 32 bytes of VDP1 VRAM a
+  table, at most `<count>` for the faces (a group of lamps adds its own). Faces of other tables meet with a slight
+  step. Off by default.
 - **Music from the disc while files are read** (`codec_stream_config_t`'s `shared`, `shared_sectors` and `shared_mark`,
   `codec/stream.h`, #1224): a sound given a buffer of the program's reads ahead into it by `cd-block/read.h`'s queue, before
   the program's reads, which have the drive the rest of the time. The blocking reads go on too. Two new figures, `refills`
@@ -978,6 +997,17 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **libmic3d's Gouraud depth cue leaves alone the faces it can't shade** (#1237): a shadow face came out with colour
+  calculation 5, which the VDP1 prohibits, and a colour bank's was asked to shade codes that aren't RGB. Those faces,
+  and the MSB ON ones, keep their mesh's mode and Gouraud table.
+- **`scsp_dsp_program_load()` clears TEMP and MEMS** (#1238), and no longer lets a program write its ring in the wrong
+  format while its steps go in, which was heard as a click an echo later. libsgl's `SND_ChgEfct` gives an effect that
+  reads floats a silent ring.
+- **`fix16_lerp()` and `fix16_lerp8()` give a from a to a** (#1239). Each of their two products was cut to fix16 on
+  its own, so a result could be one step low, and outside a and b when they were close. The sum is now cut once: from
+  t = 0 to 1.0 (0 to 255) never outside a and b, a and b themselves at the ends. Some results are one step higher than
+  before. One cycle more a call.
+- **libsgl: `slLookAt` straight up or down with angle 0 gives SGL's view** (#1254).
 - **A textured face cut by the near plane or a guard plane no longer has its texture slanted or turned** (libmic3d, #1227,
   #1230).
 - **The allocator's NULLs set `errno` to `ENOMEM`** (#1231): `malloc`, `calloc`, `realloc`, `memalign`, `lwram_malloc`,
