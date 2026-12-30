@@ -2,11 +2,13 @@
 """
 Name:         file.py
 Description:  The disc's files test (#195) on the native emulator: runs the two discs (the test and the control)
-              with --sci-out and checks the lines the program prints: 19 checks of fopen, fread, fseek, ftell,
-              and the errors for missing files, folders, writes, and too many files, plus a summary.
-Version:      0.2.1
+              with --sci-out and checks the lines the program prints: 22 checks of fopen, fread, fseek, ftell,
+              the errors for missing files, folders, writes, too many files and a full heap, and the heap's use,
+              plus a summary. And, with nm, that a program that only names fopen() carries no sector buffer (#1220).
+Version:      0.3.0
 Created:      26-11-2026
-Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+Modified:     30-12-2026 (0.3.0: eight files read at once, the heap's checks and file_named, #1220),
+              16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
@@ -18,6 +20,7 @@ The first draft of this script was the local worker's, reviewed.
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,24 +34,30 @@ import sci_project
 from sci_out import parse_sci_out, read_cache
 
 
-# The program prints its 20 lines a few hundred frames after the BIOS hands over near frame 855; 1980
-# leaves room, measured 26-11-2026 with the ODE.
-FRAMES = 1980
+# The program printed its first 20 lines a few hundred frames after the BIOS hands over near frame 855, and 1980
+# left room, measured 26-11-2026 with the ODE. #1220's checks open and read 40 times more: the cap, which a run
+# that prints its last line never reaches (#621), is double that.
+FRAMES = 3960
 
 CHECKS = ["hello", "long size", "long bytes", "across a sector", "past the end", "an 8.3 name", "a leading slash",
 	"case", "missing file", "missing folder", "a file as a folder", "a folder", "write", "read and write", "append",
-	"files at once", "one too many", "after a close", "two at once"]
+	"files at once", "one too many", "eight read right", "after a close", "two at once", "memory back", "no memory"]
+
+# The table of open files (libc/sys/file.c) in a program that names fopen(): its eight slots with no sector. With the
+# buffers in it, as before #1220, it was 8 sectors and more, 16 KB.
+FILES_TABLE_MAX = 512
 
 
 def expected_lines(control):
-	"""The 20 lines the program must print, as a list of bytes."""
+	"""The 23 lines the program must print, as a list of bytes."""
 	lines = []
 	for i, name in enumerate(CHECKS, 1):
 		if control and i == 3:
 			lines.append(b"FAIL 3 long bytes: fread gave 5000 bytes; the first that differs from the build's is at 3000\n")
 		else:
 			lines.append(f"ok {i} {name}\n".encode())
-	lines.append(b"file: 18 of 19\n" if control else b"file: 19 of 19\n")
+	passed = len(CHECKS) - 1 if control else len(CHECKS)
+	lines.append(f"file: {passed} of {len(CHECKS)}\n".encode())
 	return lines
 
 
@@ -69,10 +78,31 @@ def check_disc(name, lines, control):
 	return False
 
 
+def check_named(nm, elf):
+	"""Read with nm what the program that only names fopen() keeps for its files. True when it failed."""
+	r = subprocess.run([str(nm), "-S", str(elf)], capture_output=True, text=True)
+	if r.returncode:
+		print(f"FAIL file_named: {nm}: {r.stderr[-2048:]}")
+		return True
+
+	# "address size type name"; the SH's symbols carry a leading underscore, and LTO may add a suffix.
+	sizes = [int(size, 16) for size in re.findall(r"^[0-9a-f]+ ([0-9a-f]+) [bB] _+files(?:\.\S+)?$", r.stdout, re.M)]
+	if len(sizes) != 1:
+		print(f"FAIL file_named: {len(sizes)} symbols of the table of open files in {elf}, want 1")
+		return True
+	if sizes[0] > FILES_TABLE_MAX:
+		print(f"FAIL file_named: the table of open files is {sizes[0]} bytes of .bss, want at most {FILES_TABLE_MAX}")
+		return True
+
+	print(f"PASS file_named: the table of open files is {sizes[0]} bytes of .bss")
+	return False
+
+
 def main():
 	parser = argparse.ArgumentParser(description="The disc's files test (#195) on the native emulator.")
 	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
 	parser.add_argument("--discs", metavar="DIR", help="take file_read.cue and file_read_control.cue from DIR and build nothing")
+	parser.add_argument("--nm", help="the toolchain's nm, for file_named.elf; the reference build's without this")
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
@@ -98,6 +128,7 @@ def main():
 	base.mkdir(parents=True, exist_ok=True)
 	try:
 		discs = {}
+		nm = args.nm
 		if args.discs:
 			dirs = Path(args.discs).resolve()
 			for name in ("file_read.cue", "file_read_control.cue"):
@@ -106,6 +137,7 @@ def main():
 					print(f"FAIL: {p} not found")
 					return 1
 				discs[name] = p
+			built = dirs
 		else:
 			build = Path(args.reference).resolve()
 			cache = build / "CMakeCache.txt"
@@ -146,8 +178,16 @@ def main():
 					print(f"FAIL: {p} was not built")
 					return 1
 				discs[name] = p
+			built = base / "build"
+			nm = nm or entries.get("CMAKE_NM")
 
 		failed = False
+		if not nm or not (built / "file_named.elf").is_file():
+			print(f"FAIL file_named: no nm (--nm) or no {built / 'file_named.elf'}")
+			failed = True
+		elif check_named(nm, built / "file_named.elf"):
+			failed = True
+
 		for name, cue in discs.items():
 			control = name == "file_read_control.cue"
 			out_file = base / f"{Path(name).stem}-sci-out.txt"

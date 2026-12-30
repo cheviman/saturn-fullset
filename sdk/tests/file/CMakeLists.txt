@@ -2,10 +2,12 @@
 # Description:  The disc's files test's project (#195): an SH-2 program that reads files the build put on the
 #               disc with fopen, built twice: with sdk/tests/file/data as it is, and the control, with a copy whose
 #               long file has one byte changed. sdk/tests/file.py configures it, runs both discs with --sci-out and
-#               checks the lines the program prints.
-# Version:      0.1.1
+#               checks the lines the program prints. A third program names fopen and never calls it (#1220): file.py
+#               reads its ELF with nm.
+# Version:      0.2.0
 # Created:      26-11-2026
-# Modified:     30-11-2026
+# Modified:     30-12-2026 (0.2.0: file_named, #1220),
+#               30-11-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -55,3 +57,9 @@ foreach(_disc IN ITEMS file_read file_read_control)
 		IP_TITLE "SATURN-FULLSET FILE"
 	)
 endforeach()
+
+# Built and not run: what a program that only names fopen() carries (named.c).
+saturn_add_disc(file_named
+	SOURCES named.c
+	IP_TITLE "SATURN-FULLSET FILE"
+)
