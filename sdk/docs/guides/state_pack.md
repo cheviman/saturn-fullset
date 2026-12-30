@@ -12,7 +12,8 @@ Janus has three. The third, `save_pack.h` of libjanus, takes a saved game record
   to pack and 0.60 to unpack on the emulator.
 - **Maps: `state_pack`.** It sees the row above and the other maps at the same cell. The 128 KB below take 11,315 bytes with
   it and 21,624 with `save_pack`, each row a record.
-- **If `save_pack` fits, it is the one to use**: it is several times quicker and takes a quarter of the memory.
+- **If `save_pack` fits, it is the one to use**: it takes a quarter of the memory, and less time for each byte in what was
+  measured (its own records, not these maps).
 
 The two of libbcl:
 
@@ -30,8 +31,10 @@ And on 74 real states of a game, 168 KB each, in grids and tables of records:
 | | mean | largest |
 | --- | --- | --- |
 | `bcl_lz4_compress` | 49,980 | 77,666 |
+| `save_pack`, each row a record | 32,072 | 48,792 |
 | `state_pack` | 22,008 | 34,382 |
-| `state_pack`, without five grids that the game works out again | 18,039 | 28,695 |
+| `save_pack`, without five grids that the game works out again | 27,665 | 42,613 |
+| `state_pack`, without those five | 18,039 | 28,695 |
 
 - **`state_pack` for what has to fit in the backup memory.** Its time goes by what it can't foretell: a map with long
   equal stretches takes less than those 4 seconds for 128 KB, and bytes at random, the worst there is, take 16.5 and come

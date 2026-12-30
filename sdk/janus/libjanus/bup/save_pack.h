@@ -15,7 +15,7 @@
  *
  *    Why not libbcl: bcl.h's compressor and state_pack.h's (#1259) pack on the console, but from the whole saved game
  *    in memory, which is what a program that writes its records one by one doesn't have. For maps, state_pack.h
- *    gives half the bytes, in several times the time and four times the work memory.
+ *    gives fewer bytes (two thirds, over 74 states of a game), with four times the work memory and more time.
  *
  *    The packed bytes: the range coder's, then SAVE_PACK_CHECK_BYTES of a check of every byte that went in (the
  *    32-bit FNV-1a of Fowler, Noll and Vo, public domain), big-endian. There is no header: the program says how

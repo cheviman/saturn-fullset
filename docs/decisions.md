@@ -18957,7 +18957,10 @@ b5ec28f54 against 88c984285, both on saturn-chevoz f3ef7547, on Windows, with th
     streams made to push them over, 25 change, the worst by 2.7 %;
   - tables of half the entries: 2 % larger, 96 KB less memory;
   - LZ4's own compressor: it hashes in the machine's byte order, so the console's blocks and a PC's would differ.
-- **Two packers for saved games, `save_pack.h` (#1226) and this one**: neither does the other's work. On `tests/state_pack`'s
+- **Two packers for saved games, `save_pack.h` (#1226) and this one**: neither does the other's work. Over the same 74
+  states, each grid's row a record, `save_pack` gives 32,072 bytes on average and 48,792 at most; without the five grids that
+  the game works out again, 27,665 and 42,613, where this one gives 18,039 and 28,695: the largest fits in the internal
+  backup memory with this one alone. On `tests/state_pack`'s
   state, five seeds, on the PC: the map's 128 KB, each row a record, take 21,029 to 22,132 bytes with `save_pack` and 11,061
   to 11,456 with this one, that sees the row above and the other grids; the whole state, 28,255 to 29,143 against 17,224
   to 17,523. `save_pack` packs 196,533 bytes of records in 0.80 s on the emulator, in 53,248 bytes of work, with no whole
