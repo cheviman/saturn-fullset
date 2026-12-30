@@ -4,9 +4,10 @@
  *                  does what AST_DISC says (audio_stream_test.h). As each block of the feed is written, its samples
  *                  are read back from sound RAM: the first ones are kept whole in VDP1 VRAM, and all of them hashed.
  *                  sdk/tests/audio_stream.py checks those, the record and the sound; a console has the screen.
- *    Version:      0.1.14
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     28-12-2026 (0.1.14: the most an update did, and the discs with less work an update, #1122);
+ *    Modified:     29-12-2026 (0.2.0: the drive shared with background reads, --shared and the disc alone, #1224);
+ *                  28-12-2026 (0.1.14: the most an update did, and the discs with less work an update, #1122);
  *                  27-12-2026 (0.1.13: the disc start's blocks read back, and its plays by the DMA, #1078);
  *                  26-12-2026 (0.1.12: the samples by the SCU's DMA, and how many, #1070);
  *                  25-12-2026 (0.1.11: the disc start, #1046);
@@ -65,6 +66,13 @@
 
 #define AST_TWO_SOUNDS	(AST_DISC == AST_TWO || AST_DISC == AST_COST_TWO)
 
+// audio_stream.py's --shared: each sound has a buffer of its own, and background reads go on all the time (#1224). The
+// disc alone makes those reads with no sound.
+#ifndef AST_SHARED
+#define AST_SHARED 0
+#endif
+#define AST_READER	(AST_SHARED || AST_DISC == AST_ALONE)
+
 // audio_stream.py's --sized: each sound's buffers are the smallest for what the disc plays on it (#1026).
 #ifndef AST_SIZED
 #define AST_SIZED 0
@@ -74,6 +82,11 @@ CODEC_STREAM_BUFFERS(0, 2, 4, 50);
 #if AST_TWO_SOUNDS
 CODEC_STREAM_BUFFERS(1, 1, 4, 50);
 #endif
+#endif
+
+#if AST_READER
+#include <cd-block/read.h>
+#include <mm/lwram.h>
 #endif
 
 #if AST_DISC == AST_READS || AST_DISC == AST_TWO
@@ -119,6 +132,22 @@ static bool _timing;
 static uint8_t _clock_div;
 static bool _held;
 static volatile bool _in_update __unused;
+
+#if AST_SHARED
+static uint8_t _shared[CODEC_STREAM_SHARED_SIZE(AST_SHARED_SECTORS, 2)] __aligned(16);
+#if AST_TWO_SOUNDS
+static uint8_t _shared_second[CODEC_STREAM_SHARED_SIZE(AST_SHARED_SECTORS, 1)] __aligned(16);
+#endif
+#endif
+#if AST_READER
+static cd_read_t _chunk[2];
+static uint32_t _chunk_data[2][AST_CHUNK / 4];
+static uint32_t _chunk_of[2];
+static uint32_t _pool[AST_POOL / 4];
+static fad_t _pool_fad;
+static uint32_t _chunk_next;
+static uint32_t _chunks_held;
+#endif
 
 static void
 _check(bool good, uint32_t line)
@@ -234,7 +263,15 @@ _record(void)
 static void
 _show(void)
 {
-	dbgio_printf("\x1b[2J\x1b[1;1Hstreamed sound 0.1.9 (#17), disc %d\n\n", AST_DISC);
+	dbgio_printf("\x1b[2J\x1b[1;1Hstreamed sound 0.2.0 (#17), disc %d\n", AST_DISC);
+#if AST_READER
+	// In the blank line's place, so a page of the shared discs has the same rows (#1224).
+	dbgio_printf("reads %lu wrong %lu, late %lu of %lu\n", (unsigned long)RECORD[AST_W_CHUNKS],
+	    (unsigned long)RECORD[AST_W_CHUNKS_BAD], (unsigned long)RECORD[AST_W_LATE],
+	    (unsigned long)RECORD[AST_W_PICTURES]);
+#else
+	dbgio_printf("\n");
+#endif
 	dbgio_printf("state %lu  frame %lu  failed %lu\n", (unsigned long)RECORD[AST_W_STATE],
 	    (unsigned long)_frames, (unsigned long)RECORD[AST_W_FAILED]);
 	dbgio_printf("underruns %lu, silent blocks %lu\n", (unsigned long)RECORD[AST_W_STATS],
@@ -323,6 +360,82 @@ _ticks(void)
 	return ticks;
 }
 
+#if AST_READER
+// The program's background reads, a frame of them: what ended is compared with the pool and asked again, and a picture
+// is due now and then.
+static void
+_reader(void)
+{
+	cd_read_stats_t stats;
+
+	if (_pool_fad == 0 || RECORD[AST_W_DONE] == AST_DONE) {
+		return;
+	}
+	for (uint32_t i = 0; i < 2; i++) {
+		cd_read_t * const read = &_chunk[i];
+		const cd_read_state_t state = read->state;
+
+		if (state == CD_READ_STATE_QUEUED || state == CD_READ_STATE_READING) {
+			continue;
+		}
+		if (state == CD_READ_STATE_DONE) {
+			bool right = true;
+
+			for (uint32_t w = 0; w < AST_CHUNK / 4; w++) {
+				right = right && _chunk_data[i][w] == _pool[_chunk_of[i] * (AST_CHUNK / 4) + w];
+			}
+			RECORD[AST_W_CHUNKS]++;
+			RECORD[AST_W_CHUNKS_BAD] += right ? 0 : 1;
+			_chunks_held += (_chunks_held < AST_CHUNKS_HELD) ? 1 : 0;
+		} else if (state == CD_READ_STATE_FAILED) {
+			RECORD[AST_W_CHUNKS_BAD]++;
+		}
+		_chunk_of[i] = _chunk_next;
+		_chunk_next = (_chunk_next + 1) % AST_CHUNKS;
+		for (uint32_t w = 0; w < AST_CHUNK / 4; w++) {
+			_chunk_data[i][w] = 0;
+		}
+		*read = (cd_read_t) {
+			.fad = _pool_fad,
+			.offset = _chunk_of[i] * AST_CHUNK,
+			.length = AST_CHUNK,
+			.buffer = _chunk_data[i]
+		};
+		CHECK(cd_read_start(read) == CD_READ_OK);
+	}
+	if (_frames % AST_PICTURE_FRAMES == 0 && RECORD[AST_W_CHUNKS] != 0) {
+		RECORD[AST_W_PICTURES]++;
+		if (_chunks_held != 0) {
+			_chunks_held--;
+		} else {
+			RECORD[AST_W_LATE]++;
+		}
+	}
+	cd_read_stats_get(&stats);
+	RECORD[AST_W_HELD] = (uint32_t)((uint64_t)stats.held * 1000 / cpu_frt_count_1ms_get());
+	RECORD[AST_W_BEHIND] = (uint32_t)((uint64_t)stats.behind * 1000 / cpu_frt_count_1ms_get());
+}
+
+// The pool is read before anything plays; the background reads begin with the next frame.
+static void
+_reader_start(void)
+{
+	cdfs_path_entry_t entry;
+	cd_read_config_t config = CD_READ_CONFIG_DEFAULT;
+	uint32_t hash = AST_FNV_OFFSET;
+
+	config.sectors_per_update = 8;
+	CHECK(cd_read_config_set(&config) == CD_READ_OK);
+	CHECK(cdfs_path_find("DATA.BIN", &entry) == 0 && entry.size == AST_DATA_SIZE);
+	CHECK(cd_block_sectors_read(entry.starting_fad, _pool, AST_POOL) == 0);
+	for (uint32_t w = 0; w < AST_POOL / 4; w++) {
+		hash = _hash(hash, _pool[w]);
+	}
+	RECORD[AST_W_POOL_HASH] = hash;
+	_pool_fad = entry.starting_fad;
+}
+#endif
+
 static void
 _update(void)
 {
@@ -350,6 +463,10 @@ _update(void)
 static void
 _frame(bool update)
 {
+#if AST_READER
+	cd_read_update();
+	_reader();
+#endif
 	if (update) {
 		_update();
 		_record();
@@ -358,6 +475,9 @@ _frame(bool update)
 		_show();
 	}
 	_frames++;
+#if AST_READER
+	cd_read_idle();
+#endif
 	vdp2_sync();
 	vdp2_sync_wait();
 }
@@ -585,6 +705,10 @@ _voice_init(void)
 	config.one_share = AST_PACED;
 	config.channels = 1;
 	config.blocks = AST_TWO_BLOCKS;
+#if AST_SHARED
+	config.shared = _shared_second;
+	config.shared_sectors = AST_SHARED_SECTORS;
+#endif
 	if (AST_SIZED) {
 		config.channels = 2;
 		CHECK(codec_stream_sound_init(1, &config) == CODEC_STREAM_ERROR_ARGUMENT);
@@ -710,16 +834,19 @@ _reads(void)
 	_run(60);
 	_stage(AST_STAGE_LOAD_AFTER);
 
-	// Every partition emptied again, with the read ahead done.
+	// Every partition emptied again, with the read ahead done. Not while background reads are queued: cd-block/read.h
+	// asks the program to leave the CD block alone (#1224).
 	codec_stream_stats_t stats;
 
-	codec_stream_stats_get(&stats);
-	const uint32_t before = stats.read_again;
+	if (!AST_SHARED) {
+		codec_stream_stats_get(&stats);
+		const uint32_t before = stats.read_again;
 
-	CHECK(cd_block_init() == 0);
-	_run(30);
-	codec_stream_stats_get(&stats);
-	RECORD[AST_W_RESULTS + AST_READ_EMPTIED] = stats.read_again - before;
+		CHECK(cd_block_init() == 0);
+		_run(30);
+		codec_stream_stats_get(&stats);
+		RECORD[AST_W_RESULTS + AST_READ_EMPTIED] = stats.read_again - before;
+	}
 	_run(60);
 	_stage(AST_STAGE_EMPTIED);
 	lwram_free(data);
@@ -807,6 +934,11 @@ main(void)
 
 	config.slot = SLOT;
 	config.dma = AST_DMA;
+#if AST_SHARED
+	config.shared = _shared;
+	config.shared_sectors = AST_SHARED_SECTORS;
+#endif
+	RECORD[AST_W_SHARED] = AST_READER;
 	config.update_sectors = 3;
 	CHECK(codec_stream_init(&config) == CODEC_STREAM_ERROR_ARGUMENT);
 	config.update_sectors = AST_PACED;
@@ -820,8 +952,13 @@ main(void)
 	CHECK(codec_stream_init(&config) == (AST_SIZED ? CODEC_STREAM_ERROR_ARGUMENT : CODEC_STREAM_OK));
 	config.updates = 50;
 	CHECK(codec_stream_init(&config) == CODEC_STREAM_OK);
+#if AST_READER
+	_reader_start();
+#endif
 
-#if AST_DISC == AST_LOOP || AST_DISC == AST_SLAVE
+#if AST_DISC == AST_ALONE
+	_run(AST_LOOP_FRAMES);
+#elif AST_DISC == AST_LOOP || AST_DISC == AST_SLAVE
 	_look = true;
 	_play("LONG.QOA", true, AST_LOOP_START);
 	_run(AST_LOOP_FRAMES);
@@ -849,8 +986,10 @@ main(void)
 #elif AST_DISC == AST_TWO
 	_refused();
 	_voice_init();
-	scu_ic_ihr_set(SCU_IC_INTERRUPT_HBLANK_IN, _hblank_in);
-	scu_ic_mask_chg(~SCU_IC_MASK_HBLANK_IN, SCU_IC_MASK_NONE);
+	if (!AST_SHARED) {
+		scu_ic_ihr_set(SCU_IC_INTERRUPT_HBLANK_IN, _hblank_in);
+		scu_ic_mask_chg(~SCU_IC_MASK_HBLANK_IN, SCU_IC_MASK_NONE);
+	}
 	_play("LONG.QOA", true, AST_LOOP_START);
 	_state_wait(CODEC_STREAM_PLAYING, 120);
 	_run(AST_TWO_BEFORE);

@@ -3,9 +3,11 @@
  *    Description:  A file's sectors read ahead from the disc for what plays from it (drive.h): the drive's ranges, the
  *                  update's posted commands to the CD block, the other reads while it plays, and the sound driver's
  *                  init hook. It was stream.c's (#17, #487, #951), and video_play.c (#400) reads the disc with it too.
- *    Version:      0.2.2
+ *    Version:      0.3.0
  *    Created:      22-12-2026 (taken out of stream.c)
- *    Modified:     25-12-2026 (0.2.2: the waits' ticks by the FRT's divisor, #1055);
+ *    Modified:     29-12-2026 (0.3.0: a stream that reads by cd-block/read.h keeps the drive from the others,
+ *                  __drive_shared_set(), #1224);
+ *                  25-12-2026 (0.2.2: the waits' ticks by the FRT's divisor, #1055);
  *                  24-12-2026 (0.2.1: a read isn't cut some sectors before its end, #1024);
  *                  24-12-2026 (0.2.0: another read goes to the drive when its trip fits in what the client has ahead,
  *                  and a range cut short goes on to a whole one, #1022);
@@ -129,6 +131,8 @@ typedef enum command {
 
 static drive_client_t *_clients[DRIVE_CLIENTS];
 static const drive_owner_t *_owner;
+// Who plays by cd-block/read.h's reads, with no client here (#1224), or NULL.
+static const drive_owner_t *_shared;
 
 // The drive: the client whose range it was left reading, and nothing done here has taken it away; FRC at that
 // client's last look, and the ticks since something came.
@@ -173,7 +177,13 @@ __drive_active(void)
 bool
 __drive_busy(const drive_owner_t *owner)
 {
-	return _owner != owner && __drive_active();
+	return (_owner != owner && __drive_active()) || (_shared != NULL && _shared != owner);
+}
+
+void
+__drive_shared_set(const drive_owner_t *owner)
+{
+	_shared = owner;
 }
 
 bool

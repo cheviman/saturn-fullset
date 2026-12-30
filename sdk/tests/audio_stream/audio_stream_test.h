@@ -2,9 +2,10 @@
  *    Name:         audio_stream_test.h
  *    Description:  The streamed sound test's numbers (#17): what each disc does, and the record it leaves in VDP2 VRAM
  *                  for sdk/tests/audio_stream.py. Only numbers: the script reads it too.
- *    Version:      0.1.8
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     27-12-2026 (0.1.8: AST_START's plays by the SCU's DMA, #1078);
+ *    Modified:     29-12-2026 (0.2.0: the drive shared with background reads, --shared and the disc alone, #1224);
+ *                  27-12-2026 (0.1.8: AST_START's plays by the SCU's DMA, #1078);
  *                  26-12-2026 (0.1.7: the samples by the SCU's DMA, #1070);
  *                  25-12-2026 (0.1.6: the late disc's first stall within the feed's time wherever it falls, #1026);
  *                  22-12-2026 (0.1.5: two sounds at once, #487);
@@ -23,7 +24,7 @@
 // while a sound plays; delays of the program and of the drive; a file with a broken frame; what it all costs; two
 // sounds at once, with a CD command from an interrupt handler between the stream's own (#487, #951), and its cost;
 // a sound changed for another with no silence between (#1029); and sounds begun at a sample of the middle, paused, and
-// changed at the place they were at (#1046).
+// changed at the place they were at (#1046); and, with no sound, the background reads the shared discs make (#1224).
 #define AST_LOOP		1
 #define AST_SLAVE		2
 #define AST_WRONG_LOOP		3
@@ -37,6 +38,7 @@
 #define AST_COST_TWO		11
 #define AST_CHANGE		12
 #define AST_START		13
+#define AST_ALONE		14
 
 // LONG.QOA, stereo at 44.1 kHz, and where it loops from: not a frame's start, nor a slice's, nor a block's.
 #define AST_LONG_SAMPLES	250007
@@ -118,7 +120,7 @@
 #define AST_W_STATE		4
 // codec_stream_stats_t, in its order.
 #define AST_W_STATS		5
-#define AST_STATS_WORDS		34
+#define AST_STATS_WORDS		36
 // The feed, at the last look: its address, and its block, its offset and the block the slot is in (ENTERED).
 #define AST_W_FEED		(AST_W_STATS + AST_STATS_WORDS)
 #define AST_W_BLOCK		(AST_W_FEED + 1)
@@ -167,7 +169,29 @@
 // and the sectors it took.
 #define AST_W_MOST_SAMPLES	(AST_W_DMA + 1)
 #define AST_W_MOST_SECTORS	(AST_W_DMA + 2)
-#define AST_RECORD_WORDS	(AST_W_DMA + 3)
+// The shared discs' background reads (#1224): whether the disc is one, the reads that ended, the ones that failed or
+// whose bytes weren't the file's, the pictures due and the ones late, the hash of the bytes they are compared with, and
+// the longest the sound waited for the program's reads and they for it, in us (cd_read_stats_t's held and behind).
+#define AST_W_SHARED		(AST_W_DMA + 3)
+#define AST_W_CHUNKS		(AST_W_SHARED + 1)
+#define AST_W_CHUNKS_BAD	(AST_W_SHARED + 2)
+#define AST_W_PICTURES		(AST_W_SHARED + 3)
+#define AST_W_LATE		(AST_W_SHARED + 4)
+#define AST_W_POOL_HASH		(AST_W_SHARED + 5)
+#define AST_W_HELD		(AST_W_SHARED + 6)
+#define AST_W_BEHIND		(AST_W_SHARED + 7)
+#define AST_RECORD_WORDS	(AST_W_SHARED + 8)
+
+// The shared discs: each sound's buffer in sectors (codec_stream_config_t's shared_sectors: 3.6 s of LONG.QOA), and the
+// program's reads, two always queued, of a chunk of DATA.BIN's first AST_POOL bytes each, in turn; a picture is due
+// every AST_PICTURE_FRAMES frames and takes a chunk, of the AST_CHUNKS_HELD the program holds ahead at most, and is
+// late when there is none.
+#define AST_SHARED_SECTORS	64
+#define AST_CHUNK		8192
+#define AST_CHUNKS		16
+#define AST_POOL		(AST_CHUNKS * AST_CHUNK)
+#define AST_CHUNKS_HELD		4
+#define AST_PICTURE_FRAMES	4
 
 // AST_CHANGE's results for each change: the samples of a channel written to the feed before it, how many of them hadn't
 // been heard yet (samples_ahead), and the least there were ahead since (samples_ahead_min).

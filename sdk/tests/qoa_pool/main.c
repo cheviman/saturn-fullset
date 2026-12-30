@@ -5,10 +5,12 @@
  *                  cartridge, one of 60,000 samples, one that a frame of ten fields catches half decoded, one whose room
  *                  was given to others and one whose pitch changes. What the calls return and what they take goes out on
  *                  the master's SCI, and the sound is sdk/tests/qoa_pool.py's to read. The _pcm8b discs are the same with
- *                  the pool in 8 bits (#1160).
- *    Version:      0.2.0
+ *                  the pool in 8 bits (#1160). The _budget discs change the slices an update decodes at every update
+ *                  (config.slices, #1225).
+ *    Version:      0.3.0
  *    Created:      27-12-2026
- *    Modified:     29-12-2026 (0.2.0: the pool in 8 bits, the sound RAM it takes and a job's time, #1160);
+ *    Modified:     29-12-2026 (0.3.0: the _budget discs, #1225);
+ *                  29-12-2026 (0.2.0: the pool in 8 bits, the sound RAM it takes and a job's time, #1160);
  *                  27-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -42,6 +44,9 @@
 #ifndef QOA_POOL_PCM8B
 #define QOA_POOL_PCM8B		0
 #endif
+#ifndef QOA_POOL_BUDGETS
+#define QOA_POOL_BUDGETS	0
+#endif
 
 // FILL and LONG don't fit together, so LONG is decoded over what FILL left.
 #define POOL_SAMPLES	(72 * 1024)
@@ -70,6 +75,18 @@ static uint32_t _update_max;
 static uint32_t _update_sum;
 static uint32_t _updates;
 
+#if QOA_POOL_BUDGETS
+// The budgets the updates take in turn (#1225): the most the job's memory was sized for, the least there may be, and an
+// odd one. About three quarters of SLICES on average, over the 110 a frame that three sounds at 44,100 Hz take.
+// The first updates after a play take SLICES: a job's slices land an update later, and with a small budget there the
+// three new sounds of four together were late on the slave's disc (30-12-2026).
+static const uint16_t _budgets[] = { SLICES, SLICES, SLICES, 2, SLICES, SLICES_COST + 1 };
+static uint32_t _budget_at;
+#define BUDGET_FULL_UPDATES	2
+static uint16_t _budget_least = SLICES;
+static uint16_t _budget_most;
+#endif
+
 static void
 _line(const char *name, int32_t a, int32_t b)
 {
@@ -91,6 +108,14 @@ _frames(uint32_t count)
 	for (uint32_t i = 0; i < count; i++) {
 		const uint32_t start = cpu_perf_count_get();
 
+#if QOA_POOL_BUDGETS
+		const uint16_t budget = (i < BUDGET_FULL_UPDATES) ? SLICES :
+		    _budgets[_budget_at++ % (sizeof(_budgets) / sizeof(_budgets[0]))];
+
+		_pool.config.slices = budget;
+		_budget_least = (budget < _budget_least) ? budget : _budget_least;
+		_budget_most = (budget > _budget_most) ? budget : _budget_most;
+#endif
 		codec_qoa_pool_update(&_pool);
 
 		const uint32_t us = _us(start);
@@ -442,6 +467,9 @@ main(void)
 
 	_arguments();
 	_steps(cart_sides);
+#if QOA_POOL_BUDGETS
+	_line("budgets", _budget_least, _budget_most);
+#endif
 	_room();
 	_costs();
 	printf("done\n");

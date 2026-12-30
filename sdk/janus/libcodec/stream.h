@@ -3,9 +3,11 @@
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. Two at a time, such as music and a voice
  *                  (#487). The file system's reads go on working.
- *    Version:      0.9.0
+ *    Version:      0.10.0
  *    Created:      30-11-2026
- *    Modified:     28-12-2026 (0.9.0: how much one update may do, codec_stream_config_t's update_sectors and one_share,
+ *    Modified:     29-12-2026 (0.10.0: a sound given a buffer of the program's reads ahead into it by cd-block/read.h,
+ *                  and the program's background reads go on while it plays, codec_stream_config_t's shared, #1224);
+ *                  28-12-2026 (0.9.0: how much one update may do, codec_stream_config_t's update_sectors and one_share,
  *                  #1122);
  *                  27-12-2026 (0.8.1: a sound at an odd sample goes by the DMA too, #1078);
  *                  26-12-2026 (0.8.0: codec_stream_config_t's dma, #1070);
@@ -88,7 +90,7 @@ extern "C" {
 // late. //? A real drive's seek isn't in any manual we have, and wasn't measured: #634 times it on the console. The
 // emulator's takes 7 ms, and a SAROO has no pickup and reads 7 times faster than a 2x drive (docs/decisions.md, #34).
 //
-// Other reads. While a sound plays, cd_block_sector_read(), cd_block_sectors_read() and all that goes through them
+// Other reads. While a sound with no buffer of its own (shared, below) plays, cd_block_sector_read(), cd_block_sectors_read() and all that goes through them
 // (fopen's reads, fs_load(), cdfs) are done by this code (cd_block_read_hook_set()): it stops the sound's read,
 // reads CODEC_STREAM_READ_SECTORS at a time, also one for each command, keeps the sound going meanwhile, and goes back
 // to read ahead for it when less than CODEC_STREAM_SECTORS_LOW are left. Such a read may take as long as it wants.
@@ -118,6 +120,36 @@ extern "C" {
 //    frame, so its share is a frame's 256 slices in equal parts, as many as whole updates play it: 43 slices (860
 //    samples) for 44.1 kHz at 60 updates a second, where a 60th of a second is 735.
 //
+// The drive shared with the program's reads (#1224). By default a sound and cd-block/read.h's background reads refuse
+// each other. A program that reads in the background and streams its music gives the sound a buffer of its own, config's
+// shared, shared_sectors and shared_mark:
+//  - The sound's read ahead is then in that buffer, in work RAM, and not in the CD block: the drive's sectors go to it as
+//    reads of cd-block/read.h's queue, of a priority above every other, one queue for both. When what is ahead in the
+//    buffer comes down to the mark, the sound asks for all that fills it, as two reads at most (at the buffer's end and
+//    at the file's), and they go first; the rest of the time the drive is the program's reads'. So each change of the
+//    drive is a long read of the sound's. At half the mark, and when a sound begins or changes, the read goes at the
+//    sector being taken (cd_read_t's cut) and not at the end of the range the drive is reading.
+//  - A sound's second of 44.1 kHz stereo is 35.6 KB, and of 22,050 Hz mono 8.9 KB (a QOA frame of 2,072 bytes a
+//    channel each 5,120 samples, and 8 bytes of header). CODEC_STREAM_SHARED_SIZE(64, 1) is 130 KB and 14.5 s of
+//    22,050 Hz mono; (32, 1), 7.2 s; (64, 2), 3.6 s of 44.1 kHz stereo. With the default mark, 2 s of the sound or half
+//    the buffer, the drive goes to the sound once in the time the rest of the buffer plays.
+//  - The program calls cd_read_update() once a frame beside codec_stream_update(), and cd_read_idle() where its idle
+//    begins: the sound's sectors are taken in the reads' window (cd-block/read.h) and count in sectors_per_update. In a
+//    program with little idle they come slowly; what a read of the sound has had nothing of for, and how much was
+//    ahead at the least, are in the figures (refill_wait_max, sectors_ahead_min), and cd_read_stats_get()'s held and
+//    behind say how long each waited for the other.
+//  - Loops, codec_stream_change(), pauses and two sounds go as with no buffer. Each sound has its own buffer. The two
+//    ways of reading don't go together: with one sound playing with a buffer and one without, the second play answers
+//    CODEC_STREAM_ERROR_BUSY. So does a video (video_play.h, film.h) while a shared sound plays.
+//  - The program's blocking reads (cd_block_sectors_read(), fopen, fs_load()) are reads of the same queue while a shared
+//    sound plays, before the program's background ones, and the sound goes on while one is waited for, and while
+//    cd_read_wait() waits. What cd-block/read.h says a program must not do while a read is queued, it must not do while
+//    such a sound plays: no cd_block_cmd_* call, no CD audio, the master's DMAC channel 1 left alone, no SCU DMA between
+//    the A-bus and the B-bus.
+//  - codec_stream_pause(), _stop() and the end of a sound with no loop give the buffer back at once. The reads they took
+//    back end in the background, so a play with no buffer right after may answer CODEC_STREAM_ERROR_BUSY for a moment.
+//  - CD audio (CD-DA) from the disc is not this: while it plays, nothing else can be read from the disc.
+//
 // Cost at 26.8 MHz, measured on the native (docs/decisions.md, #17, #487). One sound of 44.1 kHz stereo: 30% of the
 // master when it decodes. When the slave does (config's workers), 10% of the master: 6% to copy the samples to sound
 // RAM, and 4% to ask the CD block and take its sectors; and 21% of the slave, as QOA takes (#50). Half the rate or one
@@ -143,6 +175,14 @@ extern "C" {
 #define CODEC_STREAM_WINDOW_SECTORS	8
 /// @brief The sectors another read takes from the drive before the sound is looked at: 213 ms of a 2x drive.
 #define CODEC_STREAM_READ_SECTORS	32
+
+/// @brief What codec_stream_config_t's shared_sectors may be: a power of two from the smallest to the largest.
+#define CODEC_STREAM_SHARED_SECTORS_MIN	8
+#define CODEC_STREAM_SHARED_SECTORS_MAX	256
+/// @brief The bytes of a shared sound's buffer (codec_stream_config_t's shared): its sectors and a frame of its channels
+/// after them. Aligned on 16 bytes, a cache line.
+#define CODEC_STREAM_SHARED_SIZE(sectors, channels) \
+	((sectors) * 2048 + CODEC_QOA_FRAME_SIZE(channels))
 
 /// @brief What codec_stream_config_t's fields may hold, and the ones it has by default.
 #define CODEC_STREAM_UPDATES_MIN	20
@@ -173,7 +213,8 @@ extern "C" {
 #define CODEC_STREAM_ERROR_FORMAT	(-4)
 /// @brief The sound driver isn't loaded (scsp_sound_init()), or there is no sound RAM for the feed.
 #define CODEC_STREAM_ERROR_SOUND	(-5)
-/// @brief A background read is queued (cd-block/read.h, #682): the drive is the reads' until they end.
+/// @brief A background read is queued (cd-block/read.h, #682) and the sound has no buffer to share the drive with it
+/// (codec_stream_config_t's shared); or a video plays; or the other sound reads the other way.
 #define CODEC_STREAM_ERROR_BUSY		(-6)
 
 /// @brief How every sound plays.
@@ -204,6 +245,15 @@ typedef struct codec_stream_config {
 	/// does, and not twice every time (#1122). With CPU_JOB_MASTER it changes nothing. A job's share is a frame's slices
 	/// in equal parts, so it may be some more than what plays between two updates.
 	bool one_share;
+	/// The sound's buffer where the program shares the drive with it (#1224): CODEC_STREAM_SHARED_SIZE(shared_sectors,
+	/// channels) bytes aligned on 16, in work RAM, the sound's from codec_stream_sound_init() until it stops, and each
+	/// sound its own. NULL, the default: the sound and cd-block/read.h's reads refuse each other. See the top of this file.
+	uint8_t *shared;
+	/// The buffer's sectors: a power of two, CODEC_STREAM_SHARED_SECTORS_MIN to _MAX.
+	uint16_t shared_sectors;
+	/// The sectors left ahead in the buffer when the sound asks for more, or 0 for 2 s of the sound, half the buffer at
+	/// most. It is kept to what a frame needs at least, and below the buffer's sectors.
+	uint16_t shared_mark;
 } codec_stream_config_t;
 
 /* What a sound's buffers are (#1026): libcodec's own, weak, take any configuration, and CODEC_STREAM_BUFFERS() gives a
@@ -408,6 +458,14 @@ typedef struct codec_stream_stats {
 	uint32_t xfer_ehst_down;
 	/// The sectors whose first Get Then Delete Sector Data was asked with HIRQ's DRDY up: left from a transfer before.
 	uint32_t xfer_drdy_up;
+	/// A shared sound's (#1224), else 0: the reads asked of cd-block/read.h, and the most calls of codec_stream_update()
+	/// in a row that one had nothing new of, which is how long it waited for the program's reads and the drive. Of the
+	/// other figures such a sound has underruns to loops, read_again, again_frame and the first bad header's
+	/// (bad_header, bad_where, bad_get and bad_slot_head); the rest stay 0, and the two sectors' ahead are the buffer's.
+	/// While a blocking read is waited for, the calls come one after another, so refill_wait_max counts many more of
+	/// them than there were frames.
+	uint32_t refills;
+	uint32_t refill_wait_max;
 } codec_stream_stats_t;
 
 /// @brief Takes the feed's sound RAM and sets how sounds play: what plays is stopped. Call it after each
@@ -454,8 +512,9 @@ int32_t codec_stream_file_open(const char *path, codec_stream_file_t *file);
 /// half the feed is decoded, at twice the speed it plays (with 8 blocks and an update each 60th of a second, some 160
 /// ms at 44.1 kHz and 310 at 22), and the drive has come to the file.
 ///
-/// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_ARGUMENT, _SOUND before codec_stream_init, or _BUSY while a background
-/// read is queued (cd_read_busy()).
+/// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_ARGUMENT, _SOUND before codec_stream_init, or _BUSY while the drive is
+/// another's: a background read queued (cd_read_busy()) and no buffer to share it with, a video, or the other sound
+/// reading the other way.
 ///
 /// @param file The opened sound to play.
 /// @param play The level, pan, loop, loop_start and start for the sound.
@@ -605,9 +664,9 @@ uint32_t codec_stream_position_get(void);
 /// @endcode
 uint32_t codec_stream_next_get(void);
 
-/// @brief The play's figures so far; of the last one when none plays. A copy of 136 bytes.
+/// @brief The play's figures so far; of the last one when none plays. A copy of 144 bytes.
 ///
-/// @param stats Where the 136 bytes of play's figures are written.
+/// @param stats Where the 144 bytes of play's figures are written.
 ///
 /// ### Example
 /// @code{.c}

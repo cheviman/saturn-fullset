@@ -3,9 +3,10 @@ Name:         qoa_pool.py
 Description:  Sound effects kept as QOA and decoded into a pool of sound RAM (#1096, codec/qoa_pool.h), on the native
               emulator: makes eight sounds, builds sdk/tests/qoa_pool with them from a reference build of the sdk, runs its
               discs with --audio and --sci-out, and holds what comes out against the decoded files, sample by sample.
-Version:      0.5.2
+Version:      0.6.0
 Created:      27-12-2026
-Modified:     29-12-2026 (0.5.2: replace.c's old sound heard for 9 frames, not 6, in the disc with beginnings, #1175);
+Modified:     29-12-2026 (0.6.0: the discs that change the slices of each update, #1225);
+              29-12-2026 (0.5.2: replace.c's old sound heard for 9 frames, not 6, in the disc with beginnings, #1175);
               29-12-2026 (0.5.1: two channels that lose a slot, #1194);
               29-12-2026 (0.5.0: replace.c's discs, a play in the place of a slot's sound, #1175);
               29-12-2026 (0.4.0: samples.c's two discs, sounds kept as samples, #1169);
@@ -45,6 +46,9 @@ The same discs then play a looped sound of two channels and take one of its slot
 fall silent there, and stay so while other sounds take the room. And the program counts the commands the driver takes, so
 that no key off is queued that the play didn't need.
 
+The _budget discs are the first two with another number of slices at each update (config.slices, #1225): what comes out is
+held to the same decoded files. Their control holds the first sound to another sound's file, which has to be found wrong.
+
     py sdk/tests/qoa_pool.py reference [--keep FOLDER] [emulator options]
 """
 
@@ -67,6 +71,9 @@ from audio_hash import parse_wav  # noqa: E402
 
 PROJECT = "qoa_pool"
 DISC, SLAVE, CONTROL = "qoa_pool", "qoa_pool_slave", "qoa_pool_nohold"
+# The least and the most slices main.c's budgets give an update (#1225).
+BUDGETS = ("qoa_pool_budget", "qoa_pool_budget_slave")
+BUDGET_LEAST, BUDGET_MOST = 2, 160
 FROM, BEGINS = "qoa_pool_from", "qoa_pool_begins"
 # The same with the pool in 8 bits.
 PCM8B = "_pcm8b"
@@ -488,7 +495,7 @@ def said_right(disc):
 		("before", -4, 0), ("init", 0, 0), ("ram", POOL_BYTES[disc.endswith(PCM8B)], 0), ("cartridge", 1, 0), ("arguments", 8, 0), ("again", 1, 0), ("playing", 1, 0),
 		("stopped", 0, 0), ("late", 0, 0), ("back", SOUNDS["a"][2], 0), ("pitch", 0, 0), ("steps", 0, 0),
 		("room", 0, -3), ("room_stopped", 0, -3), ("room_later", 0, 0), ("forget", 0, 0)
-	]
+	] + ([("budgets", BUDGET_LEAST, BUDGET_MOST)] if disc in BUDGETS else [])
 
 
 def said_of(lines):
@@ -542,6 +549,13 @@ def check_controls(sides, held, sounds):
 	return results
 
 
+def check_budget_control(disc, sides, sounds):
+	"""A budget disc's first sound held to another sound's file (#1225): it has to be found wrong."""
+	sides = gain_fit(sides, sounds["a"][0])[0]
+	problem = step_check(sides, ("one alone", sounds["b"][0], [], 1, "all"), pieces(sides)[0])[1]
+	return [(f"control, {disc}, held to another sound's samples: {problem}", None if problem else "it passed")]
+
+
 COSTS = [
 	("call_one", "a play of a sound at 22,050 Hz, the first time and again, us"),
 	("call_four", "a play of four together, the first time and again, us"),
@@ -589,7 +603,7 @@ def main():
 
 		plain = (DISC, SLAVE)
 		from_discs = (FROM, BEGINS)
-		mains = plain + tuple(disc + PCM8B for disc in plain)
+		mains = plain + tuple(disc + PCM8B for disc in plain) + BUDGETS
 		froms = from_discs + tuple(disc + PCM8B for disc in from_discs)
 		discs = (CONTROL, *mains, *froms, *SAMPLES, *REPLACES)
 		with ThreadPoolExecutor(2) as pool:
@@ -603,6 +617,8 @@ def main():
 		for disc in mains:
 			results += check(disc, *ran[disc], heard[disc])
 		results += check_controls(ran[DISC][1], ran[CONTROL][1], sounds)
+		for disc in BUDGETS:
+			results += check_budget_control(disc, ran[disc][1], sounds)
 		results += check_widths(ran[DISC][1], ran[DISC + PCM8B][1], sounds)
 		for disc in froms:
 			results += check_from(disc, *ran[disc], heard[disc])

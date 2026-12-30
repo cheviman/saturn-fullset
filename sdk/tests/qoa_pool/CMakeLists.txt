@@ -6,10 +6,12 @@
 #               master decoding, qoa_pool_begins with the beginnings left to the slave's jobs. Each but the control is built
 #               again with the pool in 8 bits, its name ending in _pcm8b (#1160). samples.c's two play sounds kept as
 #               samples, in a pool of 16 bits and in one of 8 (#1169). replace.c's five play a sound
-#               in the place of a slot's (#1175).
-# Version:      0.5.0
+#               in the place of a slot's (#1175). qoa_pool_budget and qoa_pool_budget_slave change config.slices at every
+#               update (#1225).
+# Version:      0.6.0
 # Created:      27-12-2026
-# Modified:     29-12-2026 (0.5.0: replace.c's discs, #1175);
+# Modified:     29-12-2026 (0.6.0: the _budget discs, #1225);
+#               29-12-2026 (0.5.0: replace.c's discs, #1175);
 #               29-12-2026 (0.4.0: samples.c's discs, #1169);
 #               29-12-2026 (0.3.0: the discs with the pool in 8 bits, #1160);
 #               29-12-2026 (0.2.0: from.c's discs, #1148);
@@ -27,7 +29,8 @@ if(NOT QOA_POOL_SOUNDS)
 endif()
 add_subdirectory("${SATURN_SDK}" sdk)
 
-foreach(_disc qoa_pool qoa_pool_slave qoa_pool_nohold qoa_pool_pcm8b qoa_pool_slave_pcm8b)
+foreach(_disc qoa_pool qoa_pool_slave qoa_pool_nohold qoa_pool_pcm8b qoa_pool_slave_pcm8b qoa_pool_budget
+	qoa_pool_budget_slave)
 	saturn_add_disc(${_disc}
 		SOURCES main.c
 		LIBRARIES codec
@@ -87,7 +90,10 @@ target_compile_definitions(qoa_pool_replace_begins PRIVATE QOA_POOL_BEGINS=1)
 foreach(_disc qoa_pool_begins qoa_pool_begins_pcm8b)
 	target_compile_definitions(${_disc} PRIVATE QOA_POOL_BEGINS=1)
 endforeach()
-foreach(_disc qoa_pool_slave qoa_pool_slave_pcm8b)
+foreach(_disc qoa_pool_budget qoa_pool_budget_slave)
+	target_compile_definitions(${_disc} PRIVATE QOA_POOL_BUDGETS=1)
+endforeach()
+foreach(_disc qoa_pool_slave qoa_pool_slave_pcm8b qoa_pool_budget_slave)
 	target_compile_definitions(${_disc} PRIVATE QOA_POOL_CPUS=CPU_JOB_SLAVE)
 endforeach()
 foreach(_disc qoa_pool qoa_pool_slave qoa_pool_from qoa_pool_begins)

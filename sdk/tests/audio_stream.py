@@ -4,9 +4,10 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.11.0
+Version:      0.12.0
 Created:      30-11-2026
-Modified:     28-12-2026 (0.11.0: --paced and --control paced, how much one update does, #1122);
+Modified:     29-12-2026 (0.12.0: --shared and --control priority, the drive shared with background reads, #1224);
+              28-12-2026 (0.11.0: --paced and --control paced, how much one update does, #1122);
               27-12-2026 (0.10.1: --drive saroo, where the program starts some 150 frames sooner and the sound was
               looked for too late, cheviman/saturn-chevoz#333);
               27-12-2026 (0.10.0: sound RAM in the disc start, its plays by the DMA, and the control phase, #1078);
@@ -82,6 +83,13 @@ With --paced the same discs are built with one sector an update and a job's shar
 updates, in whole slices, or for a job a frame's slices in equal parts (stream.h). Not with --sized: stereo in a window
 of 4 sectors is behind with a block of room, and so decodes two shares about once a block (stream.h).
 
+With --shared the same discs give each sound a buffer of its own to share the drive with the program's background reads
+(codec_stream_config_t's shared, #1224), and reads of 8 KB of DATA.BIN go on all the time: the checks of the sound are the
+same, the bytes of every read must be the file's, and the pictures that came late are printed (audio_stream_test.h). The
+disc alone, run only with --shared, makes the same reads with no sound, for the pictures' count without one. The discs
+whose check is the drive's own delays (late) aren't run, and the disc two has no HBlank-IN handler, which cd-block/read.h
+forbids while reads are queued.
+
 With --dma the same discs have the SCU's DMA write the samples to sound RAM (codec_stream_config_t's dma, #1070), and
 every check is the same; a disc whose play had none written that way fails. In the disc start each of the plays must have
 nearly all of its samples written that way, though they begin at odd ones (#1078, DMA_LEAST).
@@ -102,6 +110,7 @@ The controls, each of which passes only when the check it's for fails for its ow
                        here): sound RAM must fail.
     --control phase    the disc start by the DMA with a libcodec that decodes every piece to the start of its buffer, as
                        before #1078 (qoa_feed.c, made here): the sound must be right and the DMA's count fail.
+    --control priority the disc loop shared, built with the sound's reads below the program's: the sound must run out.
     --control paced    the disc cost_slave built without the options and checked as with --paced: an update must take two
                        sectors and write two updates' share.
     --control change   the disc change with a play in the place of each change: there must be a silence at the first.
@@ -123,7 +132,7 @@ but takes 7 ms to seek any distance: how long a real drive takes isn't measured 
 
     py sdk/tests/audio_stream.py <repository's build of the sdk> [--disc NAME]...
         [--control loop|late|noclear|lea|lea_ram|level|dma|phase|change|start|paced|onevoice|handler|mslc|mslc_model|unanswered
-                   |unanswered_model|wait|wait_model] [--paced]
+                   |unanswered_model|wait|wait_model|priority] [--paced] [--shared]
         [--build-only] [--keep <folder>] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
         [--bios-dir DIR]
 
@@ -171,6 +180,9 @@ DISCS = {
 	"change": 1800,
 	"start": 1800,
 }
+# The discs of --shared, and the one only it runs: the reads with no sound.
+ALONE = ("alone", 1780)
+SHARED = ("loop", "slave", "voice", "reads", "broken", "change", "start", "two")
 # The discs where no update falls behind once the feed is full, so --paced holds each update to its share; and their
 # updates a second, main.c's, and whether a job decodes.
 PACED = {"loop": False, "cost_master": False, "slave": True, "cost_slave": True}
@@ -198,7 +210,8 @@ STATS = ("underruns", "silent_blocks", "samples_ahead", "samples_ahead_min", "se
 	"sectors", "loops", "resumed", "read_again", "again_fewer", "again_more", "again_transfer", "again_frame",
 	"again_count", "bad_header_0", "bad_header_1", "xfer_error", "xfer_hirq", "xfer_cr1", "xfer_cr2", "xfer_cr3",
 	"xfer_cr4", "xfer_waits", "xfer_waits_most", "xfer_waits_end", "bad_where", "bad_get", "bad_slot",
-	"bad_slot_before", "bad_slot_head_0", "bad_slot_head_1", "xfer_ehst_down", "xfer_drdy_up")
+	"bad_slot_before", "bad_slot_head_0", "bad_slot_head_1", "xfer_ehst_down", "xfer_drdy_up", "refills",
+	"refill_wait_max")
 
 def again_text(stats):
 	"""read_again by its reason (#821), as the disc's screen shows it."""
@@ -658,6 +671,35 @@ def check_paced(disc, job):
 	return fails
 
 
+def check_shared(disc, h, files):
+	"""--shared (#1224): the background reads' bytes, and the pictures that came late."""
+	chunks, bad, pictures, late = (disc.word(w) for w in ("W_CHUNKS", "W_CHUNKS_BAD", "W_PICTURES", "W_LATE"))
+	print(f"  background reads: {chunks} of {h['CHUNK']} bytes, {bad} wrong; pictures {pictures}, late {late}; waited at the "
+		f"most: the sound for the reads {disc.word('W_HELD') / 1000:.0f} ms, they for it {disc.word('W_BEHIND') / 1000:.0f} ms"
+		+ (f"; {disc.stats['refills']} reads of the sound's, one with nothing new for {disc.stats['refill_wait_max']} updates "
+		f"at most, least ahead {disc.stats['sectors_ahead_min']} sectors and {disc.stats['samples_ahead_min']} samples"
+		if disc.name != "audio_stream_alone" else ""))
+	fails = []
+	if bad:
+		fails.append(f"{bad} background reads gave other bytes than the file's, or failed")
+	# AST_BROKEN's program ends as its sound fails, before a read may have ended; AST_READS's and AST_TWO's wait in
+	# blocking reads, which go before the background ones, most of their frames.
+	least = {"audio_stream_broken": 0, "audio_stream_reads": 1, "audio_stream_two": 1}.get(disc.name, disc.frames // 60)
+	if chunks < least:
+		fails.append(f"only {chunks} background reads ended in {disc.frames} frames")
+	want = fnv(h, files[0][:h["POOL"]])
+	if disc.word("W_POOL_HASH") != want:
+		fails.append(f"the bytes the reads are compared with are {disc.word('W_POOL_HASH'):08X}, not the file's {want:08X}")
+	return fails
+
+
+def check_alone(disc, h, sounds, files):
+	fails = [] if disc.word("W_DONE") == h["DONE"] else [f"not done in {disc.frames} frames"]
+	if disc.word("W_FAILED"):
+		fails.append(f"main.c:{disc.word('W_FAILED')} failed")
+	return fails
+
+
 def check_loop(disc, h, sounds, _):
 	sides = long_sequence(h, sounds)
 	fails = disc.check_record("playing") + check_sound_ram(disc, sides, 120) + check_plays(disc)
@@ -722,7 +764,7 @@ def check_reads(disc, h, sounds, files):
 	sides = long_sequence(h, sounds)
 	fails = disc.check_record("playing") + check_plays(disc) + check_loop_sound(disc, sides)[0]
 	fails += check_reads_bytes(disc, h, files)
-	if disc.word("W_RESULTS", h["READ_EMPTIED"]) != 1:
+	if not disc.word("W_SHARED") and disc.word("W_RESULTS", h["READ_EMPTIED"]) != 1:
 		fails.append(f"the emptied partition was read again {disc.word('W_RESULTS', h['READ_EMPTIED'])} times, not once")
 	print(f"  the other reads' bytes are the files'; resumed {disc.stats['resumed']}, read again {disc.stats['read_again']}, "
 		f"least ahead {disc.stats['samples_ahead_min']} samples and {disc.stats['sectors_ahead_min']} sectors")
@@ -867,7 +909,7 @@ def check_two(disc, h, sounds, files):
 	print(f"  the handler's Get Status: {calls} calls, {inside} inside codec_stream_update(), {failed} failed; sound 0 "
 		f"read again {disc.stats['read_again']}, least ahead {disc.stats['samples_ahead_min']} samples and "
 		f"{disc.stats['sectors_ahead_min']} sectors")
-	if not inside or failed:
+	if not disc.word("W_SHARED") and (not inside or failed):
 		fails.append(f"the handler's Get Status: {calls} calls, {inside} inside codec_stream_update(), {failed} failed")
 	mix, plays, end = check_mix(disc, h, sounds)
 	fails += mix
@@ -985,7 +1027,21 @@ CHECKS = {
 	"cost_two": check_cost_two,
 	"change": check_change,
 	"start": check_start,
+	"alone": check_alone,
 }
+
+
+def control_priority(disc, h, sounds):
+	"""--control priority (#1224): with the program's reads ahead of the sound's, the sound runs out."""
+	underruns = disc.stats["underruns"]
+	print(f"  underruns {underruns}, silent blocks {disc.stats['silent_blocks']}, {disc.word('W_CHUNKS')} background reads")
+	if underruns == 0:
+		return ["the sound never ran out with its priority taken away"]
+	fails, silences = check_loop_sound(disc, long_sequence(h, sounds), underruns, disc.stats["silent_blocks"])
+	if fails:
+		return fails
+	print(f"  the gap: silences at (sample, outputs) {silences[:4]}")
+	return []
 
 
 def control_loop(disc, h, sounds):
@@ -1201,6 +1257,7 @@ CONTROLS = {
 	"unanswered_model": ("two", DISCS["two"], "unanswered_model", check_two),
 	"wait": ("two", DISCS["two"], "wait", control_before("a WAIT taken for an error")),
 	"wait_model": ("two", DISCS["two"], "wait_model", check_two),
+	"priority": ("loop", DISCS["loop"], "priority", control_priority),
 }
 
 # What --control lea and lea_ram add to the sample the SH-2 writes at LEA (scsp_feed.c): a quarter of the full scale,
@@ -1350,10 +1407,11 @@ def command(cmd):
 def main():
 	parser = argparse.ArgumentParser(description="Streamed sound (#17) on the native emulator.")
 	parser.add_argument("reference", help="the repository's build of the sdk (its CMakeCache.txt)")
-	parser.add_argument("--disc", action="append", choices=DISCS, help="only this disc (may be repeated)")
+	parser.add_argument("--disc", action="append", choices=[*DISCS, ALONE[0]], help="only this disc (may be repeated)")
 	parser.add_argument("--control", choices=CONTROLS, help="a control, which passes when its check fails as it must")
 	parser.add_argument("--sized", action="store_true", help="the discs with each sound's buffers sized for it (#1026)")
 	parser.add_argument("--dma", action="store_true", help="the samples to sound RAM by the SCU's DMA (#1070)")
+	parser.add_argument("--shared", action="store_true", help="the drive shared with background reads (#1224)")
 	parser.add_argument("--paced", action="store_true", help="one sector an update and a job's share one update's (#1122)")
 	parser.add_argument("--build-only", action="store_true", help="build the discs and stop, for a console")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
@@ -1395,7 +1453,9 @@ def main():
 		h = read_header(project / "audio_stream_test.h", "AST")
 		sounds = sounds_make(base / "files", satasset, h)
 		files = data_make(base / "files", h)
-		names = [CONTROLS[args.control][0]] if args.control else args.disc or list(DISCS)
+		shared = args.shared or args.control == "priority"
+		names = [CONTROLS[args.control][0]] if args.control else args.disc or (
+			[*SHARED, ALONE[0]] if shared else list(DISCS))
 
 		configure = [cmake, "-S", project, "-B", base / "build", "-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"], f"-DSATURN_SDK={sdk.as_posix()}",
@@ -1403,6 +1463,10 @@ def main():
 			f"-DAST_DISCS={';'.join(names)}"]
 		if args.sized:
 			configure.append("-DAST_SIZED=1")
+		if shared:
+			configure.append("-DAST_SHARED=1")
+		if args.control == "priority":
+			configure.append("-DAST_SHARED_LOW=1")
 		if args.paced:
 			configure.append("-DAST_PACED=1")
 		replaced = CONTROLS[args.control][2] if args.control else None
@@ -1452,7 +1516,7 @@ def main():
 			return 0
 
 		def one(name):
-			frames = CONTROLS[args.control][1] if args.control else DISCS[name]
+			frames = CONTROLS[args.control][1] if args.control else dict([*DISCS.items(), ALONE])[name]
 			return Disc(run, base / "build" / f"audio_stream_{name}.cue", frames, base / f"run-{name}", h)
 
 		with ThreadPoolExecutor(max_workers=JOBS) as executor:
@@ -1465,6 +1529,8 @@ def main():
 					fails = CONTROLS[args.control][3](disc, h, sounds, *extra)
 				else:
 					fails = CHECKS[name](disc, h, sounds, files)
+					if disc.word("W_SHARED"):
+						fails += check_shared(disc, h, files)
 					if args.paced and not args.sized and name in PACED:
 						fails += check_paced(disc, PACED[name])
 					if args.dma:
