@@ -2,14 +2,16 @@
  *    Name:         math.c
  *    Description:  gamemath's functions over some thousands of values each, and a line with the hash of what every one
  *                  gave: built for the PC and for the SH-2 by sdk/tests/host.py, which compares the two (#27)
- *    Version:      0.3.1
+ *    Version:      0.4.0
  *    Created:      21-12-2026
- *    Modified:     24-12-2026 (0.3.1: fix16_vec3_mat33_mul, #698);
+ *    Modified:     30-12-2026 (0.4.0: fix16_lerp and fix16_lerp8 against the exact answer, #1239);
+ *                  24-12-2026 (0.3.1: fix16_vec3_mat33_mul, #698);
  *                  24-12-2026 (0.3.0: the 4-vector and the 4x4 matrix, #96);
  *                  21-12-2026 (0.2.0: fix16_round_int32_to over all of fix16, and against the exact answer, #953)
  *    Author:       Sebastian Toyos
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -182,10 +184,83 @@ _round_wrong(void)
 	return wrong;
 }
 
+// The values a lerp is tried between: around zero and one, two far apart and both ends of fix16.
+static const volatile uint32_t _lerp_values[] = { 0, 1, 0xFFFFFFFFU, 0x8000U, 0x10000U, 0xFFFF0000U, 299, 0xFFFFFED4U,
+	0x7FFFFFFFU, 0x7FFFFFFEU, 0x80000000U, 0x80000001U };
+
+#define LERP_VALUES	(sizeof(_lerp_values) / sizeof(_lerp_values[0]))
+// Every how many t two different values are lerped: 1.0 is 255 of them and 0x101 more, so both ends are met apart.
+#define LERP_T_STEP	257
+
+// a + (b - a) * weight, the weight in 1/65536, cut toward negative infinity: from 0 to 1.0 it lies from a to b, is a
+// when b is a, a at 0 and b at 1.0. Written from the difference, not as the library's two products (#1239).
+static fix16_t
+_lerp_exact(fix16_t a, fix16_t b, int32_t weight)
+{
+	return (fix16_t)((int64_t)a + ((((int64_t)b - a) * weight) >> 16));
+}
+
+// How many of fix16_lerp's answers from t = 0 to 1.0 aren't the exact one (#1239): a to itself at every t, and each
+// pair of the values, and of any two, at every LERP_T_STEP and at the ends and the middle.
+static uint32_t
+_lerp_wrong(void)
+{
+	static const volatile uint32_t ts[] = { 0, 1, 0x7FFFU, 0x8000U, 0x8001U, 0xFFFFU, 0x10000U };
+	uint32_t wrong = 0;
+
+	for (uint32_t i = 0; i < LERP_VALUES; i++) {
+		const fix16_t a = (fix16_t)_lerp_values[i];
+
+		for (int32_t t = 0; t <= 0x10000; t++) {
+			wrong += (fix16_lerp(a, a, (fix16_t)t) != a) ? 1 : 0;
+		}
+	}
+	_seed = 27;
+	for (uint32_t i = 0; i < (LERP_VALUES * LERP_VALUES) + ROUNDS; i++) {
+		const bool listed = i < (LERP_VALUES * LERP_VALUES);
+		const fix16_t a = listed ? (fix16_t)_lerp_values[i / LERP_VALUES] : _value();
+		const fix16_t b = listed ? (fix16_t)_lerp_values[i % LERP_VALUES] : _value();
+
+		for (int32_t t = 0; t <= 0x10000; t += LERP_T_STEP) {
+			wrong += (fix16_lerp(a, b, (fix16_t)t) != _lerp_exact(a, b, t)) ? 1 : 0;
+		}
+		for (uint32_t k = 0; k < (sizeof(ts) / sizeof(ts[0])); k++) {
+			const int32_t t = (int32_t)ts[k];
+
+			wrong += (fix16_lerp(a, b, (fix16_t)t) != _lerp_exact(a, b, t)) ? 1 : 0;
+		}
+	}
+	return wrong;
+}
+
+// The same for fix16_lerp8 at all of its 256 t, whose weight is t / 255 rounded to the nearest 1/65536: 0 at t = 0
+// and 1.0 at t = 255, so its ends are a and b themselves.
+static uint32_t
+_lerp8_wrong(void)
+{
+	uint32_t wrong = 0;
+
+	_seed = 27;
+	for (uint32_t i = 0; i < (LERP_VALUES * LERP_VALUES) + ROUNDS; i++) {
+		const bool listed = i < (LERP_VALUES * LERP_VALUES);
+		const fix16_t a = listed ? (fix16_t)_lerp_values[i / LERP_VALUES] : _value();
+		const fix16_t b = listed ? (fix16_t)_lerp_values[i % LERP_VALUES] : _value();
+
+		for (int32_t t = 0; t <= 255; t++) {
+			const int32_t weight = ((t * 0x20000) + 255) / 510;
+
+			wrong += (fix16_lerp8(a, b, (uint8_t)t) != _lerp_exact(a, b, weight)) ? 1 : 0;
+		}
+	}
+	return wrong;
+}
+
 static void
 _scalars(void)
 {
 	printf("fix16_round_wrong %08lX\n", (unsigned long)_round_wrong());
+	printf("fix16_lerp_wrong %08lX\n", (unsigned long)_lerp_wrong());
+	printf("fix16_lerp8_wrong %08lX\n", (unsigned long)_lerp8_wrong());
 	CHECK("fix16_mul", { const fix16_t a = _value(); _put((uint32_t)fix16_mul(a, _value())); });
 	CHECK("fix16_low_mul", { const fix16_t a = _value(); _put((uint32_t)fix16_low_mul(a, _value())); });
 	CHECK("fix16_high_mul", { const fix16_t a = _value(); _put((uint32_t)fix16_high_mul(a, _value())); });

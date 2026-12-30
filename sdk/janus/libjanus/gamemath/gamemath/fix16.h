@@ -486,7 +486,8 @@ extern fix16_t fix16_div(fix16_t dividend, fix16_t divisor);
 /// @param b The end value.
 /// @param t The interpolation factor (0.0 to 1.0 for a result between a and b).
 ///
-/// @return a × (1 − t) + b × t.
+/// @return a × (1 − t) + b × t, the two 64-bit products added and then cut to fix16 toward negative infinity. With t
+/// from 0.0 to 1.0 the result is never outside a and b, t = 0.0 gives a, t = 1.0 gives b, and a = b gives a.
 ///
 /// ### Example
 /// @code{.c}
@@ -500,7 +501,8 @@ extern fix16_t fix16_lerp(fix16_t a, fix16_t b, fix16_t t);
 /// @param b The end value.
 /// @param t The interpolation factor, 0 to 255.
 ///
-/// @return a × (1 − t/255) + b × (t/255), with t/255 rounded to nearest in fix16.
+/// @return a × (1 − t/255) + b × (t/255), with t/255 rounded to nearest in fix16 and the sum cut once, as
+/// fix16_lerp() does: never outside a and b, t = 0 gives a, t = 255 gives b, and a = b gives a.
 ///
 /// ### Example
 /// @code{.c}
