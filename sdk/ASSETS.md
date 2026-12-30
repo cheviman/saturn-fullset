@@ -222,6 +222,7 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/tests/model/house_textured.obj` | made for this repository (a388192, #140) | CC0-1.0 |
 | `sdk/tests/model/house_textured.png` | made for this repository (a388192, #140) | CC0-1.0 |
 | `sdk/tests/model/house_tri.obj` | made for this repository (0804a35, #141) | CC0-1.0 |
+| `sdk/tests/overlay/assets_rock.obj` | made for this repository: a pyramid (#1217) | CC0-1.0 |
 | `sdk/tests/song/song.mid` | made for this repository by `make_song.py` (#107) | CC0-1.0 |
 | `sdk/tests/song/song.sf2` | made for this repository by `make_song.py` (#107) | CC0-1.0 |
 | `sdk/tests/tga_cmap/colours16.tga` | made for this repository by `make_images.py` (#769, #770) | CC0-1.0 |
