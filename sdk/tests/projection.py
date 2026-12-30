@@ -9,14 +9,17 @@
 #               orthographic camera (#145), the same cuts by its own guard planes, x and y within +-G / s, and
 #               its projection s x, -s y; a command table of the program's own put in the sort by
 #               render_cmdt_insert, turned as a face is and, with Gouraud on, its table turned with it (#312);
-#               a textured face near the eye drawn as pieces of its character, each a face of its own (#147).
+#               a textured face near the eye drawn as pieces of its character, each a face of its own (#147);
+#               a textured face cut by both the near plane and a guard plane, its first quad on two of the face's
+#               sides (#1227).
 #               In any display mode (#111, display_mode): the VDP1's screen, its dots' shape, the rows its erase
 #               doesn't reach and the screen's dots a frame's dot covers, all from the two manuals' tables.
 #               It never reads libmic3d's output; mic3d.py (#109) and the model checks of #85 and #86 compare
 #               against it.
-# Version:      0.10.0
+# Version:      0.11.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.10.0: the pieces a caller picks face by face, #959),
+# Modified:     30-12-2026 (0.11.0: the quads of a textured face cut by both planes, #1227),
+#               24-12-2026 (0.10.0: the pieces a caller picks face by face, #959),
 #               18-12-2026 (0.9.1: the back face test of a whole quad by its area, #889)
 # Author:       Sebastian Toyos
 #
@@ -425,6 +428,50 @@ def fan_pieces(n):
 		for j in range((n - 1) // 2)]
 
 
+def cut_pieces(views, planes, to_screen):
+	"""How render.c _clip_fan_emit puts a textured face's cut out as quads: fan_pieces, but when both the near
+	plane and a guard plane cut it (#1227), first the quad with two opposite sides on the face's (D-A and B-C,
+	or A-B and D-C, the larger on the screen when both are left), then what is left beyond each of its sides as a
+	fan of its own. views are the face's corners in view space. Returns the pieces, indices into what
+	clip_polygon(views, planes) leaves."""
+	# A corner's sides as attributes, 1.0 on one: a corner made has 1.0 only where both its ends do
+	corners = [(tuple(p), tuple(1.0 if s in (k, (k + 3) & 3) else 0.0 for s in range(CORNERS)))
+		for k, p in enumerate(views)]
+	near_cut = clip_polygon(corners, planes[:1])
+	left = clip_polygon(corners, planes)
+	count = len(left)
+	if not (count >= CORNERS and any(planes[0](p) < 0 for p in views)
+			and any(plane(p) < 0 for p, _ in near_cut for plane in planes[1:])):
+		return fan_pieces(count)
+	start = [None] * CORNERS
+	for i in range(count):
+		for s in range(CORNERS):
+			if left[i][1][s] == 1.0 and left[(i + 1) % count][1][s] == 1.0:
+				start[s] = i
+	ab, bc, cd, da = start
+	quads = []
+	if da is not None and bc is not None:
+		quads.append([(da + 1) % count, bc, (bc + 1) % count, da])
+	if ab is not None and cd is not None:
+		quads.append([ab, (ab + 1) % count, cd, (cd + 1) % count])
+	if not quads:
+		return fan_pieces(count)
+	pts = [to_screen(p) for p, _ in left]
+
+	def area(quad):
+		return abs(sum(pts[a][0] * pts[b][1] - pts[b][0] * pts[a][1] for a, b in zip(quad, quad[1:] + quad[:1])))
+
+	quads.sort(key=area, reverse=True)
+	if len(quads) == 2 and area(quads[0]) - area(quads[1]) < 0.02 * area(quads[0]):
+		raise Undecidable("a cut face's two quads are as large as each other on the screen")
+	pieces = [quads[0]]
+	for k in range(CORNERS):
+		first, last = quads[0][k], quads[0][(k + 1) % CORNERS]
+		chain = [(first + n) % count for n in range((last - first) % count + 1)]
+		pieces += [[chain[i] for i in piece] for piece in fan_pieces(len(chain))]
+	return pieces
+
+
 def _clip_decidable(name, points, planes):
 	"""Undecidable when a corner lies within CLIP_SLACK of a clip plane: fix16 and float could keep it on
 	different sides, and cut the face into different corners."""
@@ -649,11 +696,12 @@ def project(scene):
 			for p, _ in left]
 		return left, pts, zb
 
-	def fan(name, poly, clipped, part=None):
+	def fan(name, poly, views, clipped, part=None):
 		"""render.c _clip_fan_emit: what clip left goes out as a fan of quads."""
 		left, pts, zb = clipped
 		shaded = lit or bool(poly["pmod"] & PMOD_GOURAUD)
-		for j, piece in enumerate(fan_pieces(len(left))):
+		pieces = cut_pieces(views, planes, to_screen) if poly["textured"] else fan_pieces(len(left))
+		for j, piece in enumerate(pieces):
 			entries = None
 			if shaded:
 				entries = carried_entries([left[i][1] for i in piece])
@@ -674,7 +722,7 @@ def project(scene):
 		if pieces:
 			subdivide(name, poly, views, attrs, pieces)
 		else:
-			fan(name, poly, clipped)
+			fan(name, poly, views, clipped)
 
 	def subdivided(name, poly, views):
 		"""render.c _pipeline_pieces_get (#147): the pieces the face is drawn as, or None."""
@@ -717,7 +765,7 @@ def project(scene):
 				if pts is None or _past_vertex_range(part_name, pts):
 					clipped = clip(part_name, part_views, part_attrs)
 					if clipped is not None:
-						fan(part_name, poly, clipped, part)
+						fan(part_name, poly, part_views, clipped, part)
 					continue
 				shaded = lit or bool(poly["pmod"] & PMOD_GOURAUD)
 				allocate(part_name, poly, pts, [_front_buckets(z) for z in zs],

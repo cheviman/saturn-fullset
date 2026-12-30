@@ -11,10 +11,12 @@ Description:  libmic3d's cut of a face by the near plane and the guard planes wi
               its corners, colours, the side it shares with another face and the way round its character is. And it
               checks where each corner of a textured face cut by a plane is written (#1134, #1193): with each pair of
               neighbouring corners, or three corners, past the near plane and past each side of the guard, each corner of
-              the character that is left stays on its own.
-Version:      0.6.0
+              the character that is left stays on its own. And it checks the quads of a textured face cut by both the near
+              plane and a guard (#1227): the first keeps two opposite sides on the face's, the character's A to D the way
+              round, and together they cover what is left.
+Version:      0.7.0
 Created:      22-12-2026
-Modified:     29-12-2026 (0.6.0: one corner left, each of the four, #1193); 29-12-2026 (0.5.0: a textured face's corners in their places, #1134); 29-12-2026 (0.4.1: CTRL_COMMAND_MASK from display.h, #1165); 28-12-2026 (0.4.0: the limit an axis, down to the screen's own side, and the cut against one in exact
+Modified:     30-12-2026 (0.7.0: the quads of a face cut by the near plane and a guard, #1227); 29-12-2026 (0.6.0: one corner left, each of the four, #1193); 29-12-2026 (0.5.0: a textured face's corners in their places, #1134); 29-12-2026 (0.4.1: CTRL_COMMAND_MASK from display.h, #1165); 28-12-2026 (0.4.0: the limit an axis, down to the screen's own side, and the cut against one in exact
               integers; 0.3.0: the limit the program sets, #1124); 23-12-2026
 Author:       Sebastian Toyos
 
@@ -23,7 +25,8 @@ Author:       Sebastian Toyos
 
 --control builds the cut without the tests of a far corner, as it was before #964 and #980: the far faces must then
 differ in both, or the check proves nothing. It also breaks the limit's cut in the ways of LIMIT_CONTROLS, one at a
-time: the check must see each. And it takes out the textured corners' places (#1134, #1193): the faces with A and B
+time: the check must see each. It takes out the choice of the quad by the face's sides (#1227): the faces cut by
+both planes must then be wrong. And it takes out the textured corners' places (#1134, #1193): the faces with A and B
 past a plane, and those with only C or only D left, must then be wrong, and no other.
 """
 
@@ -56,6 +59,9 @@ PIECES_TEST = "const bool far = ((far_bits & (PIECES_SPAN_BIAS << 1)) != 0);"
 PLACE_CALL = """out_count = _clip_corners_place(out, out_count, distances[2] >= 0,
             distances[3] >= 0);"""
 
+# The choice of a cut face's quad by its sides (#1227), taken out by --control.
+CHOOSE_TEST = "if (__builtin_expect(pipeline->cut_both, 0) &&"
+
 # The limit's cut (#1124), each way it is broken for --control: what it is, render.c's text and what replaces it.
 LIMIT_CONTROLS = (
 	("the program's value ignored", "const bool none = (render->guard_dots >= RENDER_GUARD_MAX);",
@@ -83,7 +89,8 @@ CLIP_MADE_MAX = 24
 DEFINES = ("VDP1_VERTEX_MAX", "CLIP_GUARD", "CLIP_GUARD_X_MAX", "CLIP_GUARD_X_MIN", "CLIP_GUARD_Y_MAX",
 	"CLIP_GUARD_Y_MIN", "CLIP_GUARD_NONE", "CLIP_PLANES", "CLIP_SPAN_MAX", "CLIP_LIMIT_MAX", "POLYGON_CORNERS",
 	"CLIP_MADE_MAX", "CLIP_CORNERS_MAX", "ORTHO_SIZE_UNGUARDED", "OFF_MARGIN", "OFF_DISTANCE_MIN",
-	"SUBDIVIDE_START", "SUBDIVIDE_END", "PIECES_SPAN_BIAS", "VDP1_VERTEX_BIAS", "INNER_GUARD_NONE")
+	"SUBDIVIDE_START", "SUBDIVIDE_END", "PIECES_SPAN_BIAS", "VDP1_VERTEX_BIAS", "INNER_GUARD_NONE", "CORNER_SIDES",
+	"SIDE_AB", "SIDE_BC", "SIDE_CD", "SIDE_DA")
 # What render.c takes from another header: the name and the file (#1165).
 HEADER_DEFINES = (("RENDER_GUARD_MAX", MIC3D_H), ("CTRL_COMMAND_MASK", DISPLAY_H))
 FUNCTIONS = ("_clip_limit_calculate", "_clip_corner_colors_lerp", "_clip_lerp_wide", "_clip_guards_past",
@@ -91,7 +98,8 @@ FUNCTIONS = ("_clip_limit_calculate", "_clip_corner_colors_lerp", "_clip_lerp_wi
 	"_orthographic_update", "_clip_corner_lerp_far", "_clip_corner_lerp", "_subdivide_row", "_subdivide_row_calculate",
 	"_subdivide_row_calculate_far", "_pipeline_subdivide", "_guard_update", "_inner_point_past", "_inner_points_past",
 	"_inner_quad_test", "_inner_coord", "_inner_color_lerp", "_inner_side_cross", "_inner_corner_set",
-	"_inner_corner_move", "_inner_side_cut", "_inner_corners_cut", "_clip_corners_place")
+	"_inner_corner_move", "_inner_side_cut", "_inner_corners_cut", "_clip_corners_place", "_clip_quad_choose",
+	"_clip_quad_emit", "_clip_fan_emit")
 TYPES = ("clip_corner_t", "subdivide_point_t")
 
 
@@ -106,7 +114,7 @@ def extract(source):
 			sys.exit("%s: %d #define %s" % (path.name, len(found), name))
 		out.append(found[0])
 	for name in DEFINES:
-		found = [line for line in lines if re.match(r"#define %s\s" % name, line)]
+		found = [line for line in lines if re.match(r"#define %s[\s(]" % name, line)]
 		if len(found) != 1:
 			sys.exit("render.c: %d #define %s" % (len(found), name))
 		out.append(found[0])
@@ -133,7 +141,7 @@ def extract(source):
 	return types, "\n\n".join(out + texts) + "\n"
 
 
-def build(cc, directory, control, broken=None, unplaced=False):
+def build(cc, directory, control, broken=None, unplaced=False, unchosen=False):
 	source = RENDER_C.read_text(encoding="utf-8")
 	types, code = extract(source)
 	(directory / "clip_types.h").write_text(types, encoding="utf-8")
@@ -146,6 +154,10 @@ def build(cc, directory, control, broken=None, unplaced=False):
 		if code.count(PLACE_CALL) != 2:
 			sys.exit("control: %r is not in render.c's text twice" % PLACE_CALL)
 		code = code.replace(PLACE_CALL, ";")
+	if unchosen:
+		if code.count(CHOOSE_TEST) != 1:
+			sys.exit("control: %r is not in render.c's text once" % CHOOSE_TEST)
+		code = code.replace(CHOOSE_TEST, "if (false &&")
 	if broken:
 		_, text, off = broken
 		if code.count(text) != 1:
@@ -801,6 +813,137 @@ def check_others(exe_unplaced, exe):
 	return failures
 
 
+# The corridor of mic3d_room (#959, sdk/tests/mic3d/room.c) as its camera sees it at step 4: its first ceiling square,
+# where #1227 was seen. View space, in units, w = -z: the camera is turned, so the face is a little off square.
+ROOM_CEILING = ((5.33, 4.57, 2.22), (-2.6, 4.6, 3.21), (-3.6, 4.36, -4.73), (4.34, 4.32, -5.72))
+
+
+def both_faces(rng, count):
+	"""Textured faces cut by the near plane and a guard: the room's ceiling, and random rectangles in a plane over,
+	under or beside the eye with two corners or one behind it, each with its corners in the four places."""
+	faces = []
+	shapes = [ROOM_CEILING]
+	for _ in range(count):
+		height = rng.choice((-1, 1)) * rng.uniform(2.0, 30.0)
+		half = rng.uniform(1.0, 20.0)
+		off = rng.uniform(-half, half)
+		yaw = rng.uniform(-0.7, 0.7)
+		front, back = rng.uniform(2.0, 60.0), rng.uniform(-20.0, 1.0)
+		flat = []
+		for x, w in ((off + half, back), (off - half, back), (off - half, front), (off + half, front)):
+			flat.append((x * math.cos(yaw) - w * math.sin(yaw), x * math.sin(yaw) + w * math.cos(yaw)))
+		beside = rng.random() < 0.5
+		shapes.append(tuple((height, x, -w) if beside else (x, height, -w) for x, w in flat))
+	for shape in shapes:
+		for turn in range(4):
+			corners = [tuple(raw(v) for v in shape[(k + turn) & 3]) + (raw(k), raw(31 - k), raw(k * 8))
+				for k in range(4)]
+			faces.append((5, 0, raw(160 / 256), raw(160), corners))
+	return faces
+
+
+def vector(a, b):
+	return [(b[n] - a[n]) / FIX16_ONE for n in range(3)]
+
+
+def cross(a, b):
+	return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def dot(a, b):
+	return sum(x * y for x, y in zip(a, b))
+
+
+def area_of(polygon, normal):
+	"""Twice the area of a polygon in a face's plane, signed by the way round it goes against the face's normal."""
+	total = 0.0
+	for i in range(1, len(polygon) - 1):
+		total += dot(cross(vector(polygon[0], polygon[i]), vector(polygon[0], polygon[i + 1])), normal)
+	return total
+
+
+def on_line(p, a, b):
+	side = vector(a, b)
+	off = cross(side, vector(a, p))
+	return math.sqrt(dot(off, off) / dot(side, side)) <= math.sqrt(dot(side, side)) * 8 / FIX16_ONE + 64 / FIX16_ONE
+
+
+def along(p, a, b):
+	side = vector(a, b)
+	return dot(vector(a, p), side) / dot(side, side)
+
+
+def quads_wrong(corners, left, quads):
+	"""Why the quads of a textured face cut by both planes are wrong, None when they are not. left is what the cut
+	leaves in exact integers, corners the face's own."""
+	normal = cross(vector(corners[0], corners[1]), vector(corners[0], corners[3]))
+	length = math.sqrt(dot(normal, normal))
+	normal = [v / length for v in normal]
+	whole = area_of(left, normal)
+	# A side of the face is left when two corners of what is left are on its line
+	sides = [any(on_line(left[i], corners[s], corners[(s + 1) & 3]) and on_line(left[(i + 1) % len(left)], corners[s],
+		corners[(s + 1) & 3]) and math.dist(left[i][:3], left[(i + 1) % len(left)][:3]) > 0.05 * FIX16_ONE
+		for i in range(len(left))) for s in range(4)]
+	# The cover: every quad turns the face's way or not at all, and their areas add up to what is left's
+	areas = [area_of(q, normal) for q in quads]
+	slack = abs(whole) * 0.002 + 0.05
+	if any(a * whole < 0 and abs(a) > slack for a in areas):
+		return "a quad turned the other way"
+	if abs(sum(areas) - whole) > slack:
+		return "the quads cover %.2f of %.2f" % (sum(areas) / 2, whole / 2)
+	columns = sides[1] and sides[3]
+	rows = sides[0] and sides[2]
+	if not columns and not rows:
+		return None
+	a, b, c, d = quads[0]
+	kept = []
+	if columns:
+		kept.append(on_line(a, corners[3], corners[0]) and on_line(d, corners[3], corners[0])
+			and on_line(b, corners[1], corners[2]) and on_line(c, corners[1], corners[2])
+			and along(a, corners[3], corners[0]) > along(d, corners[3], corners[0])
+			and along(b, corners[1], corners[2]) < along(c, corners[1], corners[2]))
+	if rows:
+		kept.append(on_line(a, corners[0], corners[1]) and on_line(b, corners[0], corners[1])
+			and on_line(c, corners[2], corners[3]) and on_line(d, corners[2], corners[3])
+			and along(a, corners[0], corners[1]) < along(b, corners[0], corners[1])
+			and along(d, corners[2], corners[3]) > along(c, corners[2], corners[3]))
+	if not any(kept):
+		return "no two sides of the first quad are on the face's: %r" % [tuple(round(v / FIX16_ONE, 2) for v in p[:3])
+			for p in quads[0]]
+	return None
+
+
+def check_quads(exe, exe_unchosen, count=600):
+	"""#1227: see quads_wrong. A face not cut by both planes is drawn with the same quads as without the choice."""
+	rng = random.Random(1227)
+	faces = both_faces(rng, count)
+	# And faces anywhere, most not cut by both
+	for camera, distance, near in cameras():
+		faces += [(5,) + random_face(rng, 8, camera, distance, near)[1:] for _ in range(500)]
+	new = run(exe, faces, textured=True, values=True)
+	old = run(exe_unchosen, faces, textured=True, values=True)
+	failures, others = [], []
+	both = judged = 0
+	for i, (face, got, was) in enumerate(zip(faces, new, old)):
+		if not got[0]:
+			if got != was:
+				others.append("face %d (%r), not cut by both: was %r, now %r" % (i, face, was, got))
+			continue
+		both += 1
+		left = model(face)
+		quads = [[tuple(got[1 + q * 24 + k * 6:7 + q * 24 + k * 6]) for k in range(4)] for q in range((len(got) - 1) // 24)]
+		# A face the exact cut and the 32-bit one leave nothing of, or a sliver
+		if i >= count * 4 + 4 or len(left) < 4 or not quads:
+			continue
+		judged += 1
+		why = quads_wrong(face[4], left, quads)
+		if why:
+			failures.append("face %d, turn %d, cut by both: %s" % (i // 4, i % 4, why))
+	print("quads: %d faces, %d cut by both planes, %d of them judged, %d wrong; %d not cut by both drawn otherwise"
+		% (len(faces), both, judged, len(failures), len(others)))
+	return failures + others
+
+
 def limit_room():
 	"""The corners render.c gives the limit's cut room to leave."""
 	source = RENDER_C.read_text(encoding="utf-8")
@@ -837,6 +980,13 @@ def main():
 					"FAILED, the check passes"))
 			if not all(seen):
 				return 1
+			(base / "unchosen").mkdir(exist_ok=True)
+			unchosen = build(args.cc, base / "unchosen", False, unchosen=True)
+			unfixed = check_quads(unchosen, unchosen)
+			print("control: the quad by the face's sides taken out: %s" % ("%d faces wrong, %s" % (len(unfixed), unfixed[0])
+				if unfixed else "FAILED, the check passes"))
+			if not unfixed:
+				return 1
 			(base / "unplaced").mkdir(exist_ok=True)
 			moved = check_places(build(args.cc, base / "unplaced", False, unplaced=True))
 			# The pair A and B, C alone and D alone, past each plane, with each camera and each cut
@@ -852,7 +1002,9 @@ def main():
 		now = build(args.cc, base / "now", False)
 		(base / "unplaced").mkdir(exist_ok=True)
 		unplaced = build(args.cc, base / "unplaced", False, unplaced=True)
-		failures = (check_far(now) + check_pieces(now) + check_same(old, now) + check_same_pieces(old, now)
+		(base / "unchosen").mkdir(exist_ok=True)
+		unchosen = build(args.cc, base / "unchosen", False, unchosen=True)
+		failures = (check_quads(now, unchosen) + check_far(now) + check_pieces(now) + check_same(old, now) + check_same_pieces(old, now)
 			+ check_limit(now, limit_room()) + check_places(now) + check_others(unplaced, now))
 		for f in failures[:10]:
 			print("  " + f)

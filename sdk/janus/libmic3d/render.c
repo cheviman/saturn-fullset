@@ -189,6 +189,13 @@ static_assert(sizeof(inner_notes_t) == 64);
 #define PIECES_SPAN_BIAS   (1U << 30)
 
 #define POLYGON_CORNERS    4
+/* The sides of a face corner k of it lies on: side k, from it to the next, and
+ * the one before */
+#define CORNER_SIDES(k)    ((1U << (k)) | (1U << (((k) + 3) & 3)))
+#define SIDE_AB            0
+#define SIDE_BC            1
+#define SIDE_CD            2
+#define SIDE_DA            3
 /* The corners a cut can make. A flat face crosses each of the five planes
  * twice at most, 10; one whose corners aren't in one plane, more: 20 at most
  * in 120 million faces at random (#962) */
@@ -216,10 +223,16 @@ static_assert(sizeof(inner_notes_t) == 64);
 #define ORIENT_TURN_TB     3
 
 /* A corner of a face being cut: its point in view space and its colour,
- * each channel 0..31 in fix16, carried to the corners the cut makes */
+ * each channel 0..31 in fix16, carried to the corners the cut makes, and the
+ * sides of the face it lies on (#1227) */
 typedef struct {
     fix16_vec3_t point;
     fix16_t channels[COLOR_CHANNELS];
+    /* A bit a side, A-B, B-C, C-D and D-A from bit 0: a corner of the face
+     * lies on the two it joins (CORNER_SIDES), one the cut makes on those
+     * both its ends do, none when it is on an edge a plane made. Read only
+     * of a textured face's corners */
+    uint32_t sides;
 } clip_corner_t;
 
 /* A textured face near the eye drawn as pieces (#147). The VDP1 steps a
@@ -339,7 +352,7 @@ static void _subdivide_row_calculate_far(const pipeline_t *pipeline,
     __attribute__((cold));
 static void _subdivide_piece_emit(pipeline_t *pipeline,
     uint32_t polygon_index,
-    const subdivide_point_t *upper, const subdivide_point_t *lower);
+    subdivide_point_t *upper, subdivide_point_t *lower);
 
 static void _guard_update(void);
 static inline bool _inner_point_past(int16_vec2_t guard, int32_t x, int32_t y);
@@ -361,7 +374,7 @@ static vdp1_cmdt_t *_inner_face_note(pipeline_t *pipeline,
 static const volatile uint16_t *_gouraud_table_at(vdp1_vram_t address);
 
 static void _pipeline_near_clip(pipeline_t *pipeline, uint32_t polygon_index);
-static uint32_t _clip_corners_project(const pipeline_t *pipeline,
+static uint32_t _clip_corners_project(pipeline_t *pipeline,
     const clip_corner_t **corners,
     clip_corner_t *made, int16_vec2_t *screen_points, int16_t *z_values);
 static bool _clip_backface_cull_test(const int16_vec2_t *screen_points,
@@ -370,13 +383,18 @@ static void _clip_fan_emit(pipeline_t *pipeline,
     uint32_t polygon_index,
     const clip_corner_t * const *corners, const int16_vec2_t *screen_points,
     const int16_t *z_values, uint32_t count);
+static bool _clip_quad_choose(const clip_corner_t * const *corners,
+    const int16_vec2_t *screen_points, uint32_t count, uint32_t *quad);
+static void _clip_quad_emit(pipeline_t *pipeline, uint32_t polygon_index,
+    const clip_corner_t * const *corners, const int16_vec2_t *screen_points,
+    const int16_t *z_values, uint32_t count, const uint32_t *quad) __noinline;
 static void _clip_corners_load(pipeline_t *pipeline,
     uint32_t polygon_index,
     clip_corner_t *corners);
-static uint32_t _clip_corners_cut(const pipeline_t *pipeline,
+static uint32_t _clip_corners_cut(pipeline_t *pipeline,
     const clip_corner_t **corners,
     clip_corner_t *made);
-static uint32_t _clip_corners_cut_far(const pipeline_t *pipeline,
+static uint32_t _clip_corners_cut_far(pipeline_t *pipeline,
     const clip_corner_t **corners,
     clip_corner_t *made) __noinline __attribute__((cold));
 static uint32_t _clip_plane_cut_far(const clip_corner_t * const *in,
@@ -4284,14 +4302,14 @@ _subdivide_row_calculate_far(const pipeline_t *pipeline,
  * and then what a cut face's quads go through */
 static void
 _subdivide_piece_emit(pipeline_t *pipeline,
-    uint32_t polygon_index, const subdivide_point_t *upper,
-    const subdivide_point_t *lower)
+    uint32_t polygon_index, subdivide_point_t *upper,
+    subdivide_point_t *lower)
 {
     static const uint32_t piece[POLYGON_CORNERS] = {
         0, 1, 2, 3
     };
 
-    const subdivide_point_t * const points[POLYGON_CORNERS] = {
+    subdivide_point_t * const points[POLYGON_CORNERS] = {
         &upper[0], &upper[1], &lower[1], &lower[0]
     };
 
@@ -4318,6 +4336,11 @@ _subdivide_piece_emit(pipeline_t *pipeline,
 
     if (cut) {
         clip_corner_t made[CLIP_MADE_MAX];
+
+        /* A point is another corner in each piece that has it (#1227) */
+        for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+            points[k]->corner.sides = CORNER_SIDES(k);
+        }
 
         const uint32_t count =
             _clip_corners_project(pipeline, corners, made, screen_points,
@@ -4393,7 +4416,7 @@ _pipeline_near_clip(pipeline_t *pipeline, uint32_t polygon_index)
  * when none, in corners: the ones given and, in made, the ones the cut makes.
  * made has room for CLIP_MADE_MAX, and the others for CLIP_CORNERS_MAX */
 static uint32_t
-_clip_corners_project(const pipeline_t *pipeline,
+_clip_corners_project(pipeline_t *pipeline,
     const clip_corner_t **corners, clip_corner_t *made,
     int16_vec2_t *screen_points, int16_t *z_values)
 {
@@ -4457,6 +4480,16 @@ _clip_fan_emit(pipeline_t *pipeline,
     const int16_vec2_t *screen_points, const int16_t *z_values,
     uint32_t count)
 {
+    uint32_t quad[POLYGON_CORNERS];
+
+    if (__builtin_expect(pipeline->cut_both, 0) &&
+        _clip_quad_choose(corners, screen_points, count, quad)) {
+        _clip_quad_emit(pipeline, polygon_index, corners, screen_points,
+            z_values, count, quad);
+
+        return;
+    }
+
     for (uint32_t first = 1; (first + 1) < count; first += 2) {
         const uint32_t piece[POLYGON_CORNERS] = {
             0, first, first + 1, min(first + 2, count - 1)
@@ -4464,6 +4497,137 @@ _clip_fan_emit(pipeline_t *pipeline,
 
         _clip_piece_emit(pipeline, polygon_index, corners, screen_points, z_values,
             piece);
+    }
+}
+
+/* The quad of what is left of a textured face cut by both the near plane and
+ * a guard plane that keeps the character along the face (#1227), each corner
+ * its index in corners, A to D; false when no two opposite sides of the face
+ * are left.
+ *
+ * The VDP1 draws a character line by line between the quad's sides A-D and
+ * B-C, so when what is left of the face's sides D-A and B-C are those two, each
+ * column of the character is a line of the face; with A-B and D-C on the face's
+ * it is the rows. The fan from the first corner of five put the character a
+ * quarter turn round and off the face's lines. With both pairs left, the one
+ * whose quad is larger on the screen leaves the less out of it */
+static bool
+_clip_quad_choose(const clip_corner_t * const *corners,
+    const int16_vec2_t *screen_points, uint32_t count, uint32_t *quad)
+{
+    if (count < POLYGON_CORNERS) {
+        return false;
+    }
+
+    /* The corner each side left starts from, count for none */
+    uint32_t start[POLYGON_CORNERS] = { count, count, count, count };
+
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t next = ((i + 1) == count) ? 0 : (i + 1);
+        const uint32_t sides = corners[i]->sides & corners[next]->sides;
+
+        for (uint32_t side = 0; side < POLYGON_CORNERS; side++) {
+            if ((sides & (1U << side)) != 0) {
+                start[side] = i;
+            }
+        }
+    }
+
+    const bool columns = (start[SIDE_DA] != count) && (start[SIDE_BC] != count);
+    const bool rows = (start[SIDE_AB] != count) && (start[SIDE_CD] != count);
+
+    if (!columns && !rows) {
+        return false;
+    }
+
+    int32_t largest = -1;
+
+    for (uint32_t pair = 0; pair < 2; pair++) {
+        if (!((pair == 0) ? columns : rows)) {
+            continue;
+        }
+
+        uint32_t tried[POLYGON_CORNERS];
+
+        if (pair == 0) {
+            /* D-A goes from D to A, B-C from B to C */
+            const uint32_t da = start[SIDE_DA];
+            const uint32_t bc = start[SIDE_BC];
+
+            tried[0] = ((da + 1) == count) ? 0 : (da + 1);
+            tried[1] = bc;
+            tried[2] = ((bc + 1) == count) ? 0 : (bc + 1);
+            tried[3] = da;
+        } else {
+            const uint32_t ab = start[SIDE_AB];
+            const uint32_t cd = start[SIDE_CD];
+
+            tried[0] = ab;
+            tried[1] = ((ab + 1) == count) ? 0 : (ab + 1);
+            tried[2] = cd;
+            tried[3] = ((cd + 1) == count) ? 0 : (cd + 1);
+        }
+
+        /* Twice the area on the screen, as _clip_backface_cull_test's */
+        int32_t area = 0;
+
+        for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+            const int16_vec2_t * const a = &screen_points[tried[k]];
+            const int16_vec2_t * const b = &screen_points[tried[(k + 1) & 3]];
+
+            area += (a->x * b->y) - (b->x * a->y);
+        }
+
+        area = (area < 0) ? -area : area;
+
+        if (area > largest) {
+            largest = area;
+
+            for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+                quad[k] = tried[k];
+            }
+        }
+    }
+
+    return true;
+}
+
+/* The quad _clip_quad_choose chose, and what of the face is left beyond each
+ * of its sides, as a fan of its own: corners past the guard, off the screen */
+static void __noinline
+_clip_quad_emit(pipeline_t *pipeline,
+    uint32_t polygon_index, const clip_corner_t * const *corners,
+    const int16_vec2_t *screen_points, const int16_t *z_values,
+    uint32_t count, const uint32_t *quad)
+{
+    _clip_piece_emit(pipeline, polygon_index, corners, screen_points, z_values,
+        quad);
+
+    for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+        const uint32_t from = quad[k];
+        const uint32_t to = quad[(k + 1) & 3];
+        /* The corners from one to the other, both counted */
+        const uint32_t length =
+            (((to >= from) ? (to - from) : ((to + count) - from))) + 1;
+
+        for (uint32_t first = 1; (first + 1) < length; first += 2) {
+            const uint32_t at[POLYGON_CORNERS] = {
+                0, first, first + 1, min(first + 2, length - 1)
+            };
+
+            uint32_t piece[POLYGON_CORNERS];
+
+            for (uint32_t n = 0; n < POLYGON_CORNERS; n++) {
+                piece[n] = from + at[n];
+
+                if (piece[n] >= count) {
+                    piece[n] -= count;
+                }
+            }
+
+            _clip_piece_emit(pipeline, polygon_index, corners, screen_points,
+                z_values, piece);
+        }
     }
 }
 
@@ -4503,6 +4667,7 @@ _clip_corners_load(pipeline_t *pipeline,
         const uint16_t index = pipeline->polygon.indices.p[k];
         const fix16_vec3_t * const point = &mesh->points[index];
 
+        corners[k].sides = CORNER_SIDES(k);
         corners[k].point.x =
             fix16_vec3_inline_dot(m0, point) + view_matrix->translation.x;
         corners[k].point.y =
@@ -4533,7 +4698,7 @@ _clip_corners_load(pipeline_t *pipeline,
  * G / d, and at |x| = guard and |y| = guard for the orthographic camera, guard
  * its G / s (#145) */
 static uint32_t
-_clip_corners_cut(const pipeline_t *pipeline,
+_clip_corners_cut(pipeline_t *pipeline,
     const clip_corner_t **corners, clip_corner_t *made)
 {
     const render_t * const render = __state.render;
@@ -4547,6 +4712,7 @@ _clip_corners_cut(const pipeline_t *pipeline,
         perspective ? render->guard_slope_limit : render->guard_reach_limit;
 
     const clip_corner_t * const made_end = &made[CLIP_MADE_MAX];
+    const clip_corner_t * const made_first = made;
 
     const clip_corner_t *buffer[CLIP_CORNERS_MAX];
     fix16_t distances[CLIP_CORNERS_MAX];
@@ -4593,6 +4759,8 @@ _clip_corners_cut(const pipeline_t *pipeline,
         out = corners;
     }
 
+    const clip_corner_t * const made_near = made;
+
     if (guard != CLIP_GUARD_NONE) {
         fix16_t reaches[CLIP_CORNERS_MAX];
 
@@ -4631,6 +4799,10 @@ _clip_corners_cut(const pipeline_t *pipeline,
             past = _clip_guards_past(in, count, perspective, guard, reaches);
         }
     }
+
+    /* A plane that cuts makes corners (#1227) */
+    pipeline->cut_both =
+        textured && (made_near != made_first) && (made != made_near);
 
     if (in != corners) {
         for (uint32_t i = 0; i < count; i++) {
@@ -4723,6 +4895,7 @@ _clip_plane_cut(const clip_corner_t * const *in, uint32_t count,
 
             const fix16_t t = cpu_divu_quotient_get();
 
+            corner->sides = a->sides & b->sides;
             corner->point.x = a->point.x + fix16_mul(t, x);
             corner->point.y = a->point.y + fix16_mul(t, y);
             corner->point.z = a->point.z + fix16_mul(t, z);
@@ -5495,7 +5668,7 @@ _clip_limit_calculate(uint32_t bound)
  * same corners bit for bit: the reach is fix16_mul's, and the shift of a span
  * is none */
 static uint32_t __noinline
-_clip_corners_cut_far(const pipeline_t *pipeline,
+_clip_corners_cut_far(pipeline_t *pipeline,
     const clip_corner_t **corners, clip_corner_t *made)
 {
     const render_t * const render = __state.render;
@@ -5507,6 +5680,8 @@ _clip_corners_cut_far(const pipeline_t *pipeline,
     const fix16_t guard = perspective ? render->guard_slope : render->guard_reach;
 
     const clip_corner_t * const made_end = &made[CLIP_MADE_MAX];
+    const clip_corner_t * const made_first = made;
+    const clip_corner_t *made_near = made;
 
     const clip_corner_t *buffer[CLIP_CORNERS_MAX];
     int64_t distances[CLIP_CORNERS_MAX];
@@ -5549,7 +5724,14 @@ _clip_corners_cut_far(const pipeline_t *pipeline,
 
         in = out;
         out = swap;
+
+        if (plane == 0) {
+            made_near = made;
+        }
     }
+
+    pipeline->cut_both =
+        textured && (made_near != made_first) && (made != made_near);
 
     if (in != corners) {
         for (uint32_t i = 0; i < count; i++) {
@@ -5607,6 +5789,7 @@ _clip_plane_cut_far(const clip_corner_t * const *in, uint32_t count,
 
             const fix16_t t = cpu_divu_quotient_get();
 
+            corner->sides = a->sides & b->sides;
             corner->point.x = _clip_lerp_wide(a->point.x, b->point.x, t);
             corner->point.y = _clip_lerp_wide(a->point.y, b->point.y, t);
             corner->point.z = _clip_lerp_wide(a->point.z, b->point.z, t);

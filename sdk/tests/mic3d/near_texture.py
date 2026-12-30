@@ -321,7 +321,8 @@ def pieces_picture(scene, mesh, poly, near, distance, columns, rows):
 			left = projection.clip_polygon([(at(u, v), ()) for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))],
 				planes)
 			pts = [(distance * DOTS_X / p[2] * p[0], -distance * DOTS_Y / p[2] * p[1]) for p, _ in left]
-			for fan in projection.fan_pieces(len(pts)):
+			for fan in projection.cut_pieces([at(u, v) for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))], planes,
+					lambda p: (distance * DOTS_X / p[2] * p[0], -distance * DOTS_Y / p[2] * p[1])):
 				quad = [pts[i] for i in fan]
 				xs, ys = [q[0] for q in quad], [q[1] for q in quad]
 				if max(xs) < -HALF_W or min(xs) > HALF_W or max(ys) < -HALF_H or min(ys) > HALF_H:
