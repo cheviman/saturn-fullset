@@ -54,6 +54,28 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   The BIOS checks them byte for byte when it boots a disc, so there is nothing to reimplement: it is
   interoperability. Janus's `ip.sx` pulls them in from the libyaul submodule (`LIBYAUL_IP_DIR`); this
   repository never copies them, and the implementation side of the clean room never opens them.
+- **A disc can carry none of libyaul's pieces: `IP_CODE OWN`** (30-12-2026, cheviman/saturn-bios#3). The bullet above
+  stands for a console's own BIOS, which refuses a disc without them; saturn-bios doesn't ask for them. So
+  `saturn_add_disc` takes `IP_CODE SEGA|OWN`, SEGA by default (`SATURN_IP_CODE` changes a whole project's), and OWN's
+  IP.BIN is the same `ip.sx` with each `.incbin` replaced by ours of the same size: the security code's place empty, and
+  each area code and the start-up code a branch over itself to `ip.sx`'s own jump to the 1st read address. Nothing takes
+  the start-up code's place: a disc that writes down 517 values of the registers, chips and vectors found them the same
+  with it and without it, but for R0, R1, R3 to R5, R7 and SR's T bit, and crt0 loads R15 and SR itself.
+  - **The build doesn't need them.** On Linux the whole SDK built with `-DSATURN_IP_CODE=OWN` and libyaul's `blobs/`
+    deleted: 864 IP.BINs, and none of their 864 assembler commands names libyaul's folder (control: all 864 do by default).
+    By default the 864 IP.BINs and the 864 A.BINs are byte for byte the ones of the commit before.
+  - **It starts where it should.** The 59 discs of the samples Linux builds without the m68k toolchain, 1,400 frames on
+    chevoz 0.1.0, OWN's on saturn-bios 0.1.0 against SEGA's on the US/EU 1.00 BIOS, from the program's first frame
+    (`fc_program_start`'s rule), 547 frames compared at the best shift of at most 3: 44 the same in every frame. Control: OWN's on the
+    console's BIOS shows none of its program's pictures in any of the 59.
+  - **What differs isn't the IP.BIN.** 12 of demo3d's 14 discs, which draw as fast as they can, differ in 8 to 46
+    frames, and in 4 to 51 with SEGA's disc on that same BIOS and another CD drive (`--drive ode`). The three editors discs
+    differ on saturn-bios with either IP.BIN alike: the same pictures in the same order, one of them held a frame
+    longer, 241 frames in. //? Why, in saturn-bios's `docs/first-state.md`.
+  - //? The hardware identifier and the manufacturer ID in the header stay as they were, in both. A console with
+    saturn-bios in it isn't measured. The make route (`make-ip`) has no such option.
+  - **The check is `sdk/tests/ip_code.py`**: 11 ok on Linux x64 and macOS arm64, whose IP.BINs are the same bytes, and the four
+    starts with Linux's disc on Windows. The CMake build on Windows isn't measured yet.
 - **The disc's region is `IP_AREAS`, and the build writes one area code per symbol, in the field's order**
   (25-11-2026, #39). Measured with the BIOS on the native emulator (the BIOS is the console's own code; the
   emulator gives it the area from the dump: Japan for the JP dumps, North America or Europe PAL for the US/EU one):

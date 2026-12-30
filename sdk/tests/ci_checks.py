@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.10.6
+Version:      0.10.7
 Created:      13-12-2026
-Modified:     28-12-2026 (0.10.6: scrn_sf_cc.py, #1139, and programs.py, #1138;
+Modified:     29-12-2026 (0.10.7: ip_code.py, cheviman/saturn-bios#3);
+              28-12-2026 (0.10.6: scrn_sf_cc.py, #1139, and programs.py, #1138;
               0.10.5: cpu_sync_mutex.py, #1121);
               28-12-2026 (0.10.4: host_names_test.py, vdp1_unread_put.py and camera.py, #1094, #1106, #1108);
               28-12-2026 (0.10.3: cd_first_read.py, cpu_dual_restart.py, dbgio_blank.py and program_file.py with its
@@ -270,6 +271,8 @@ def checks(args):
 		Check("host_names (#1094)", [PY, "tools/tests/host_names_test.py", f"{B}/tools"]),
 		# #692: a program's size by memory against its link map, and its budgets, each failing one byte under.
 		Check("size_report (#692)", [PY, "sdk/tests/size_report.py", f"{B}/sdk"]),
+		# cheviman/saturn-bios#3: an IP.BIN with none of libyaul's pieces, by the commands the build runs, and the default as it was.
+		Check("ip_code (saturn-bios#3)", [PY, "sdk/tests/ip_code.py", f"{B}/sdk"]),
 		Check("sgl_names", [PY, "sdk/tests/sgl_names.py", f"{B}/sdk"]),
 		Check("sgl_list --cc", [PY, "sdk/tests/sgl_list.py", "--cc", CC]),
 		Check("sgl_list --cc controls", [PY, "sdk/tests/sgl_list.py", "--cc", CC, "--controls"]),

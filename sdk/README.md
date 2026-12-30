@@ -7406,6 +7406,18 @@ nowhere. `make_ip.py` checks the field and the codes against libyaul's own `make
 python3 sdk/tests/region.py build/sdk
 ```
 
+`IP_CODE OWN` makes the disc's IP.BIN with none of those pieces (cheviman/saturn-bios#3): the security code's place is
+empty, and each area code and the start-up code are a branch over themselves, of the same size, so the header and every
+address stay as they were. The assembler gets no path to libyaul's folder, and the build doesn't need its files. **A
+console's own BIOS refuses that disc**: it is for a BIOS that doesn't ask for them,
+[saturn-bios](https://github.com/cheviman/saturn-bios). Without it, or with `IP_CODE SEGA`, the IP.BIN is the one above.
+`-DSATURN_IP_CODE=OWN` on a project's configure makes it the default of all its discs. The make route has only libyaul's.
+The check, which with `--own-bios` starts the discs on both BIOSes too:
+
+```
+python3 sdk/tests/ip_code.py build/sdk --own-bios saturn-bios.bin
+```
+
 ## The assets
 
 The samples' and the tests' pictures, sounds, models, fonts and strings are CC0 (#42), so an example can be copied

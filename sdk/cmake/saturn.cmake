@@ -12,9 +12,9 @@
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
 #               saturn_add_model_cost(): a disc that measures a model (#1048);
 #               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
-# Version:      0.44.0
+# Version:      0.45.0
 # Created:      17-11-2026
-# Modified:     29-12-2026 (0.44.0: ASSERTS, the libraries without their asserts' words or without the asserts, #1149); 29-12-2026 (0.43.0: an overlay's LIBRARIES, #1155); 28-12-2026 (0.42.0: PROGRAMS, a disc with several programs, and saturn_add_program's stacks, #1138); 28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     29-12-2026 (0.45.0: IP_CODE, an IP.BIN with none of libyaul's pieces, cheviman/saturn-bios#3); 29-12-2026 (0.44.0: ASSERTS, the libraries without their asserts' words or without the asserts, #1149); 29-12-2026 (0.43.0: an overlay's LIBRARIES, #1155); 28-12-2026 (0.42.0: PROGRAMS, a disc with several programs, and saturn_add_program's stacks, #1138); 28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -57,7 +57,12 @@
 #   	[IP_VERSION V1.000] [IP_RELEASE_DATE 19940101] [IP_PERIPHERALS JAMKST]
 #   	[IP_MASTER_STACK_ADDR 0x06004000] [IP_SLAVE_STACK_ADDR 0x06001E00]   # each stack's top
 #   	[IP_MASTER_STACK_SIZE 0x2200] [IP_SLAVE_STACK_SIZE 0x1000]           # its bytes below the top (#194)
-#   	[IP_1ST_READ_ADDR 0x06004000] [IP_1ST_READ_SIZE 0])
+#   	[IP_1ST_READ_ADDR 0x06004000] [IP_1ST_READ_SIZE 0]
+#   	[IP_CODE SEGA|OWN])               # default: SATURN_IP_CODE, or SEGA (cheviman/saturn-bios#3)
+#
+# IP_CODE OWN makes the IP.BIN with none of libyaul's pieces (the security code, the area codes and the start-up code,
+# which are Sega's): ours take their places. A console's BIOS refuses that disc; it is for a BIOS that doesn't ask for
+# them, saturn-bios. SATURN_IP_CODE set before the discs (-DSATURN_IP_CODE=OWN) is the default of all of a project's.
 #
 # The IP defaults are those of libyaul's example template (libyaul-examples/_template/Makefile),
 # but the product ID's: libyaul's ip.sx fixes T-99901G, a real disc's (Real Bout Garou Densetsu's
@@ -1923,7 +1928,7 @@ endfunction()
 
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES;LOW_WORK_RAM;PROFILE;INTEGER_PRINTF"
-		"ASSERTS;LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
+		"ASSERTS;LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE;IP_CODE"
 		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION;PLAYER_FILES;PLAYER_TRACKS;DISC_ORDER;PROGRAMS")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
@@ -1942,6 +1947,15 @@ function(saturn_add_disc name)
 			set(arg_${_key} "${_default}")
 		endif()
 	endforeach()
+	if(NOT DEFINED arg_IP_CODE)
+		set(arg_IP_CODE SEGA)
+		if(SATURN_IP_CODE)
+			set(arg_IP_CODE "${SATURN_IP_CODE}")
+		endif()
+	endif()
+	if(NOT arg_IP_CODE MATCHES "^(SEGA|OWN)$")
+		message(FATAL_ERROR "saturn_add_disc(${name}): IP_CODE takes SEGA or OWN: ${arg_IP_CODE}")
+	endif()
 	# What the folder that included saturn.cmake set, which the caller's folder may not have (#99).
 	foreach(_var IN ITEMS SATURN_IP_SX SATURN_IP_DIR SATURN_AS SATURN_LD)
 		get_property(${_var} GLOBAL PROPERTY ${_var})
@@ -1999,6 +2013,11 @@ function(saturn_add_disc name)
 	# (docs/decisions.md); in an installed Janus share/janus/ip, where libyaul's own install puts them.
 	# ip.specs and the ip.x it names are the stage's, found through -B as a program's specs are: inputs of the
 	# link CMake can't see, so they are named (#192).
+	# IP_CODE OWN takes none of those files, so its assembler isn't told where they are (cheviman/saturn-bios#3).
+	set(_ip_include "-I${SATURN_IP_DIR}")
+	if(arg_IP_CODE STREQUAL "OWN")
+		set(_ip_include "")
+	endif()
 	set(_ip_link_files "${SATURN_JANUS_STAGE}/lib/ip.specs" "${SATURN_JANUS_STAGE}/lib/ldscripts/ip.x")
 	add_custom_command(OUTPUT "${_ip_dir}/IP.BIN"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_ip_dir}"
@@ -2016,8 +2035,9 @@ function(saturn_add_disc name)
 			"-DIP_SLAVE_STACK_ADDR=${SLAVE_STACK_ADDR}"
 			"-DIP_1ST_READ_ADDR=${arg_IP_1ST_READ_ADDR}"
 			"-DIP_1ST_READ_SIZE=${arg_IP_1ST_READ_SIZE}"
+			"-DIP_CODE=${arg_IP_CODE}"
 			-P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_make_ip.cmake"
-		COMMAND "${SATURN_AS}" --fatal-warnings "-I${SATURN_IP_DIR}" -o "${_ip_dir}/ip.o" "${_ip_dir}/ip.sx"
+		COMMAND "${SATURN_AS}" --fatal-warnings ${_ip_include} -o "${_ip_dir}/ip.o" "${_ip_dir}/ip.sx"
 		COMMAND "${CMAKE_C_COMPILER}" -nostdlib -m2 -mb -nostartfiles "-B${SATURN_JANUS_STAGE}/lib" -specs=ip.specs
 			"-Wl,-Map,${_ip_dir}/IP.BIN.map" "${_ip_dir}/ip.o" -o "${_ip_dir}/IP.BIN"
 		DEPENDS "${_bin}" "${SATURN_IP_SX}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_make_ip.cmake"

@@ -1,14 +1,14 @@
 # Name:         saturn_make_ip.cmake
 # Description:  Fills in Janus's ip.sx as libyaul's make-ip does (its awk script), with no shell.
 #               Run by saturn_add_disc with cmake -P.
-# Version:      0.3.0
+# Version:      0.4.0
 # Created:      17-11-2026
-# Modified:     25-11-2026
+# Modified:     29-12-2026 (0.4.0: IP_CODE OWN, an IP.BIN with none of libyaul's pieces, cheviman/saturn-bios#3)
 # Author:       Sebastian Toyos
 
 # In:  IP_SX_IN, IP_SX_OUT, FIRST_READ_BINARY, IP_PRODUCT_ID, IP_VERSION, IP_RELEASE_DATE, IP_AREAS,
 #      IP_PERIPHERALS, IP_TITLE, IP_MASTER_STACK_ADDR, IP_SLAVE_STACK_ADDR, IP_1ST_READ_ADDR,
-#      IP_1ST_READ_SIZE.
+#      IP_1ST_READ_SIZE, and IP_CODE (SEGA when not given).
 # The values go into the text the same as make-ip puts them: the version, the date and the addresses
 # verbatim, the areas and the peripherals padded or cut to their field. The goal is the same IP.BIN
 # as libyaul's, byte for byte, given libyaul's product ID (T-99901G, fixed in its ip.sx).
@@ -20,6 +20,15 @@ foreach(_var IN ITEMS IP_SX_IN IP_SX_OUT FIRST_READ_BINARY IP_PRODUCT_ID IP_VERS
 		message(FATAL_ERROR "saturn_make_ip.cmake: ${_var} is not set")
 	endif()
 endforeach()
+
+# Whose code the IP.BIN carries: SEGA, libyaul's blobs, which a console's BIOS asks for; or OWN, ours in their place,
+# for a BIOS that doesn't (saturn-bios). OWN names no file of blobs/, so the assembler needs no -I to it.
+if(NOT DEFINED IP_CODE)
+	set(IP_CODE SEGA)
+endif()
+if(NOT IP_CODE MATCHES "^(SEGA|OWN)$")
+	message(FATAL_ERROR "saturn_make_ip.cmake: IP_CODE takes SEGA or OWN: ${IP_CODE}")
+endif()
 
 # printf "%-N.Ns": cut to N, then pad with spaces to N.
 function(_saturn_field text width out)
@@ -73,6 +82,17 @@ set(_IP_AREA_CODE_J "sys_arej.bin")
 set(_IP_AREA_CODE_T "sys_aret.bin")
 set(_IP_AREA_CODE_U "sys_areu.bin")
 set(_IP_AREA_CODE_E "sys_aree.bin")
+# OWN's pieces, each the size of the one it replaces, so the header (its IP size too) and every address are the same:
+# - the security code's place, D00H bytes from 100H on, empty: the program is entered behind it, at 06002E00H.
+# - an area code's, 20H bytes: a branch over itself, to the next one or to the start-up code.
+# - the start-up code's, 80H bytes: a branch over itself, to ip.sx's own jump to the 1st read address. Nothing takes its
+#   place: a disc that writes down every register and chip found the same 517 values with libyaul's and without it,
+#   but for R0-R7 and SR's T bit, which a program doesn't ask for (libjanus's crt0 loads SR and R15 itself).
+# The sizes are the files' (never opened), and the places are where saturn-bios enters a disc (its src/boot.c).
+#? The header's hardware identifier stays the console's, which saturn-bios looks for too.
+set(_ip_own_security ".fill 0xD00, 1, 0")
+set(_ip_own_area "bra . + 0x20\nnop\n.fill 0x1C, 1, 0")
+set(_ip_own_init "bra . + 0x80\nnop\n.fill 0x7C, 1, 0")
 if(NOT "${IP_AREAS}" MATCHES "^[${_IP_AREA_SYMBOLS}]+$")
 	message(FATAL_ERROR "saturn_make_ip.cmake: IP_AREAS takes the area symbols ${_IP_AREA_SYMBOLS}, upper case, no spaces: ${IP_AREAS}")
 endif()
@@ -87,7 +107,11 @@ foreach(_i RANGE 0 ${_last})
 		message(FATAL_ERROR "saturn_make_ip.cmake: IP_AREAS names ${_symbol} twice: ${IP_AREAS}")
 	endif()
 	if(DEFINED _IP_AREA_CODE_${_symbol})
-		list(APPEND _area_codes ".incbin \"blobs/${_IP_AREA_CODE_${_symbol}}\"")
+		if(IP_CODE STREQUAL "OWN")
+			list(APPEND _area_codes "${_ip_own_area}")
+		else()
+			list(APPEND _area_codes ".incbin \"blobs/${_IP_AREA_CODE_${_symbol}}\"")
+		endif()
 	endif()
 endforeach()
 if(NOT _area_codes)
@@ -165,6 +189,24 @@ if(_at EQUAL -1)
 	message(FATAL_ERROR "saturn_make_ip.cmake: the four area code lines are not in ${IP_SX_IN}: libjanus's ip.sx changed")
 endif()
 string(REPLACE "${_ip_area_lines}" "${_area_codes}" _sx "${_sx}")
+
+if(IP_CODE STREQUAL "OWN")
+	foreach(_piece IN ITEMS security init)
+		set(_file "sys_${_piece}.bin")
+		if(_piece STREQUAL "security")
+			set(_file "sys_sec.bin")
+		endif()
+		string(FIND "${_sx}" ".incbin \"blobs/${_file}\"" _at)
+		if(_at EQUAL -1)
+			message(FATAL_ERROR "saturn_make_ip.cmake: ${_file}'s line is not in ${IP_SX_IN}: libjanus's ip.sx changed")
+		endif()
+		string(REPLACE ".incbin \"blobs/${_file}\"" "${_ip_own_${_piece}}" _sx "${_sx}")
+	endforeach()
+	# Nothing of libyaul's is left, whatever ip.sx gains later.
+	if(_sx MATCHES "\\.incbin|blobs/")
+		message(FATAL_ERROR "saturn_make_ip.cmake: IP_CODE OWN still takes a file: libjanus's ip.sx changed")
+	endif()
+endif()
 
 # The title line is replaced whole, as make-ip's awk does (it prints seven lines and skips the original).
 string(FIND "${_sx}" ".ascii \"$TITLE\"" _at)
