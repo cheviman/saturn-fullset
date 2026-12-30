@@ -3,9 +3,9 @@
  *    Description:  The mailbox between the SH-2's sound API (scsp_sound_*, scsp.h) and Janus's 68000 sound
  *                  driver (sdk/sound): where it is in sound RAM, its words, and the commands it carries.
  *                  Read by both compilers, so it holds only numbers: no types, no libc.
- *    Version:      0.8.0
+ *    Version:      0.9.0
  *    Created:      23-11-2026
- *    Modified:     26-12-2026 (0.8.0: HOLD, HOLD_STREAM and START, #1064); 25-12-2026 (0.7.0: SEND, #1019); 24-12-2026 (0.6.0: CHANGE, #999); 02-12-2026
+ *    Modified:     30-12-2026 (0.9.0: a feed's blocks shorter than CA's, #1221); 26-12-2026 (0.8.0: HOLD, HOLD_STREAM and START, #1064); 25-12-2026 (0.7.0: SEND, #1019); 24-12-2026 (0.6.0: CHANGE, #999); 02-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Every offset is in bytes and every field is a 16-bit word (a long where it says so), big endian as both
@@ -122,6 +122,8 @@
 #define SCSP_SOUND_E_FEED_BLOCKS	0x0A	/* FEED_OPEN: the ring's blocks, SCSP_SOUND_FEED_BLOCKS_MIN to _MAX */
 /// @brief Entry word at 0x0C: FEED_OPEN's turn number returned in the part's status.
 #define SCSP_SOUND_E_FEED_TURN		0x0C	/* FEED_OPEN: the number the driver gives back in the part's status */
+/// @brief Entry word at 0x0E: FEED_OPEN's samples a block, SCSP_SOUND_FEED_BLOCK_MIN to SCSP_SOUND_RING_BLOCK.
+#define SCSP_SOUND_E_FEED_SAMPLES	0x0E	/* FEED_OPEN: the samples of a block */
 /// @brief Entry word at 0x0A: FEED_START's slot count keyed on at once, 1 or 2.
 #define SCSP_SOUND_E_FEED_SLOTS		0x0A	/* FEED_START: the slots keyed on at once, 1 or 2, from SLOT up */
 /// @brief Entry word at 0x0C: FEED_START's second slot DIPAN; PAN is the first slot's.
@@ -230,11 +232,27 @@
  * A part: its status, four words the driver writes, and the ring, its blocks and one sample more, the same as the
  * ring's first (p. 38, as a long sample's ring above); whoever writes the ring's first sample writes that one too.
  * LEA is at that sample, so the most blocks are the 15 whose samples 16 bits can count (p. 37). With fewer than 4 the
- * SH-2 would have no block to write in: the slot's, the next, and the one the driver is clearing. */
+ * SH-2 would have no block to write in: the slot's, the next, and the one the driver is clearing.
+ *
+ * A block is CA's 4096 samples, or, for a small ring, any multiple of 256 under them (#1221). CA can't tell where a slot
+ * is within 4096 samples, so for short blocks the driver counts time: the requests of the SCSP's timer A, one each 256
+ * output samples (p. 92-94; the counts are write only), by the slot's own rate from the key on (p. 73), the slot and
+ * the timer going by the same sample clock. The count is never ahead of the slot and at most a request and a pass of
+ * the driver's loop behind it: ENTERED and CLEARED come that much later, and the block of margin is what covers it, so
+ * a block is at least what the slot plays in two requests (scsp.h, scsp_sound_feed_start()). */
 /// @brief 4: minimum feed blocks; fewer leaves no block for the SH-2 to write.
 #define SCSP_SOUND_FEED_BLOCKS_MIN	4
 /// @brief 15: maximum feed blocks, the most 16 bits can count.
 #define SCSP_SOUND_FEED_BLOCKS_MAX	15
+/// @brief 256: the fewest samples a feed's block can have, and what a short block is a multiple of.
+#define SCSP_SOUND_FEED_BLOCK_MIN	256
+/// @brief 512: the output samples of two of timer A's requests, the least a short block may last.
+#define SCSP_SOUND_FEED_BLOCK_PLAYS	512
+/// @brief Sound RAM bytes a feed part occupies with blocks of so many samples each.
+/// @param blocks The number of ring blocks.
+/// @param samples The samples of a block.
+#define SCSP_SOUND_FEED_SHORT_PART_SIZE(blocks, samples) \
+	(SCSP_SOUND_FEED_RING + (blocks) * (samples) * 2 + 4)
 /// @brief Part status offset 0x00: FEED_OPEN's turn number once executed.
 #define SCSP_SOUND_FEED_S_TURN		0x00	/* the FEED_OPEN's number once it's executed: the rest is that play's */
 /// @brief Part status offset 0x02: the block the slot is in, modulo 65536.

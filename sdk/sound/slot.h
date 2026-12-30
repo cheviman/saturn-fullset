@@ -2,9 +2,9 @@
  *    Name:         slot.h
  *    Description:  The SCSP registers Janus's 68000 sound driver writes, as the 68000 addresses them: the
  *                  slots' words and bits it uses, and the common control register.
- *    Version:      0.5.0
+ *    Version:      0.5.1
  *    Created:      23-11-2026
- *    Modified:     25-12-2026 (0.5.0: ISEL and IMXL, #1019); 23-12-2026 (0.4.1: SCSP_INT_SAMPLE, #990)
+ *    Modified:     30-12-2026 (0.5.1: SCSP_PITCH_ONE, #1221); 25-12-2026 (0.5.0: ISEL and IMXL, #1019); 23-12-2026 (0.4.1: SCSP_INT_SAMPLE, #990)
  *    Author:       Sebastian Toyos
  *
  *    The names are the manual's (SCSP User's Manual ST-077-R2). Its Figure 4.2 (p. 25), the slot registers'
@@ -64,6 +64,7 @@
 #define SCSP_OCT_SHIFT			11
 #define SCSP_OCT_MASK			0x000F
 #define SCSP_FNS_MASK			0x03FF
+#define SCSP_PITCH_ONE			1024		/* what FNS is added to */
 
 /* $14 (ST-077-R2 p. 85): ISEL, which of the DSP's 16 inputs (MIXS) the slot goes to, and IMXL, how loud, 7 at 0 dB and 0
  * nothing. */

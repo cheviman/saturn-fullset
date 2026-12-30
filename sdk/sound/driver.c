@@ -4,10 +4,11 @@
  *                  keys off the SCSP's slots and cuts them from the outputs, then executes the commands the SH-2's sound API puts
  *                  in the mailbox (scsp/sound.h) until the power is cut, keeps the rings of the long samples
  *                  it streams filled (#175), clears what the slots have played of the rings the SH-2 feeds (#17),
- *                  and plays a song's key ons and offs on the SCSP's timer A (#107).
- *    Version:      0.11.1
+ *                  and plays a song's key ons and offs on the SCSP's timer A (#107). A feed whose blocks are shorter than
+ *                  CA's is followed by that timer too (#1221).
+ *    Version:      0.12.0
  *    Created:      23-11-2026
- *    Modified:     28-12-2026 (0.11.1: the streams' copy by longs, unrolled, #1136); 26-12-2026 (0.11.0: HOLD, HOLD_STREAM and START, #1064); 25-12-2026 (0.10.0: SEND, #1019); 24-12-2026 (0.9.0: a song's LOOP and ONCE events, #707; 0.8.0: CHANGE, #999); 23-12-2026
+ *    Modified:     30-12-2026 (0.12.0: feeds with short blocks, #1221); 28-12-2026 (0.11.1: the streams' copy by longs, unrolled, #1136); 26-12-2026 (0.11.0: HOLD, HOLD_STREAM and START, #1064); 25-12-2026 (0.10.0: SEND, #1019); 24-12-2026 (0.9.0: a song's LOOP and ONCE events, #707; 0.8.0: CHANGE, #999); 23-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -69,6 +70,15 @@ typedef struct feed {
 	uint16_t opening;		/* blocks of the first clearing left after that one */
 	uint16_t started;		/* keyed on */
 	uint16_t ca_new;		/* CA has given 0 since the key on: what it gives now is this play's (#403) */
+	uint16_t samples;		/* samples a block: SCSP_SOUND_RING_BLOCK, or less for a short one (#1221) */
+	/* A short block's feed, once keyed on: the slot's position is worked out from timer A (feed_clock()). Lengths
+	 * in 2^-16 of a sample of the ring. */
+	uint16_t pitch;			/* the slot's OCT and FNS as written to it (feed_rate()) */
+	uint16_t seen;			/* timer_ticks at the last look */
+	uint32_t into;			/* the slot's place in its block */
+	uint32_t size;			/* a block */
+	uint32_t per_tick;		/* what the slot plays in a tick */
+	uint32_t next_tick;		/* what it is taken to play in the tick under way: less after a change of pitch */
 } feed_t;
 
 static feed_t feeds[SCSP_SLOT_COUNT];
@@ -76,6 +86,53 @@ static feed_t feeds[SCSP_SLOT_COUNT];
 /* The slots a HOLD or a HOLD_STREAM prepared, a bit each: the START that follows keys them on (#1064). Always 0 outside a
  * group, which nothing gets into (scsp/sound.h). */
 static uint32_t held_mask;
+
+/* The feeds with blocks shorter than CA's 4096 samples (#1221) whose slots are keyed on, a bit each. They are not in
+ * active_mask: CA can't tell where their slots are, so they are followed by the clock and MSLC passes them by. */
+static uint32_t timed_mask;
+
+/* Timer A's requests counted, and whether one has come that the song hasn't had. The counts of the SCSP's timers can
+ * only be written (ST-077-R2 p. 94, TIMA (W)), so time is counted by their requests: one each 256 samples, the timer
+ * counting every sample and never reloaded (start()). */
+static uint16_t timer_ticks;
+static uint16_t song_due;
+
+static void
+clock_look(void)
+{
+	if (!(SCSP_REG(SCSP_SCIPD) & SCSP_INT_TIMER_A))
+		return;
+	SCSP_REG(SCSP_SCIRE) = SCSP_INT_TIMER_A;
+	timer_ticks++;
+	song_due = 1;
+}
+
+/* A tick not looked at within 256 samples is one with the next: looked at wherever the driver can be that long. It
+ * only ever puts a short feed's slot behind where it is, never ahead. */
+static inline __attribute__((always_inline)) void
+clock_keep(void)
+{
+	if (timed_mask)
+		clock_look();
+}
+
+/* A slot's OCT and FNS as they are written for a short feed, and what it plays in a tick, in 2^-16 samples: 256
+ * samples by (1024 + FNS) / 1024 by 2^OCT (ST-077-R2 p. 73). Under OCT 0 the low bits of FNS that the shift may drop
+ * are written as 0, so the slot plays at the rate counted here whether it drops them or not.
+ * //? Which of the two the chip does isn't measured (cheviman/saturn-fullset#336): the native drops them. */
+static void song_service(void);
+
+static uint16_t
+feed_rate(uint16_t pitch, uint32_t *per_tick)
+{
+	const int16_t oct = (int16_t)(pitch >> SCSP_OCT_SHIFT << 12) >> 12;
+	uint16_t step = SCSP_PITCH_ONE + (pitch & SCSP_FNS_MASK);
+
+	if (oct < 0)
+		step &= (uint16_t)~((1U << -oct) - 1U);
+	*per_tick = (uint32_t)step << (14 + oct);
+	return (pitch & (SCSP_OCT_MASK << SCSP_OCT_SHIFT)) | (step - SCSP_PITCH_ONE);
+}
 
 /* A refill goes in steps of STREAM_STEP samples, with the mailbox read between two steps: a command waits for at
  * most one step of each stream, not for a whole block (SCSP_SOUND_RING_BLOCK samples take the 68000 milliseconds).
@@ -282,8 +339,10 @@ stream_fill_start(stream_t *s, uint16_t block)
 static void
 stream_fill_finish(stream_t *s)
 {
-	while (s->fill != FILL_NONE)
+	while (s->fill != FILL_NONE) {
 		stream_fill_step(s);
+		clock_keep();
+	}
 }
 
 /* Give the slot its registers, its control word last, without keying it on. With SCSP_KYONB as kyonb the next KYONEX, on
@@ -389,6 +448,7 @@ stream_stop(uint16_t slot)
 	streams[slot].fill = FILL_NONE;
 	active_mask &= ~((uint32_t)1 << slot);
 	feed_mask &= ~((uint32_t)1 << slot);
+	timed_mask &= ~((uint32_t)1 << slot);
 }
 
 /* When the slot has moved to the ring's other block, the one it left is refilled with the sample's next part, a
@@ -431,20 +491,20 @@ stream_service(uint16_t slot)
 static void
 feed_clear_step(feed_t *f)
 {
-	uint16_t count = SCSP_SOUND_RING_BLOCK - f->clear_done;
+	uint16_t count = f->samples - f->clear_done;
 	if (count > STREAM_STEP)
 		count = STREAM_STEP;
 
 	volatile uint32_t *d = (volatile uint32_t *)(uintptr_t)(f->ring
-		+ 2 * ((uint32_t)f->clear * SCSP_SOUND_RING_BLOCK + f->clear_done));
+		+ 2 * ((uint32_t)f->clear * f->samples + f->clear_done));
 	for (uint16_t i = count / 2; i != 0; i--)
 		*d++ = 0;
 	f->clear_done += count;
-	if (f->clear_done < SCSP_SOUND_RING_BLOCK)
+	if (f->clear_done < f->samples)
 		return;
 
 	if (f->clear == 0)
-		((volatile uint16_t *)(uintptr_t)f->ring)[SCSP_SOUND_FEED_LEA((uint32_t)f->blocks)] = 0;
+		((volatile uint16_t *)(uintptr_t)f->ring)[(uint32_t)f->blocks * f->samples] = 0;
 	f->cleared++;
 	f->status[SCSP_SOUND_FEED_S_CLEARED / 2] = f->cleared;
 	if (f->opening != 0) {
@@ -460,8 +520,23 @@ feed_clear_step(feed_t *f)
 static void
 feed_clear_finish(feed_t *f)
 {
-	while (f->clear != FILL_NONE)
+	while (f->clear != FILL_NONE) {
 		feed_clear_step(f);
+		clock_keep();
+	}
+}
+
+/* The slot has moved on a block: the one it left is to be cleared. */
+static inline __attribute__((always_inline)) void
+feed_advance(feed_t *f)
+{
+	feed_clear_finish(f);
+	f->clear = f->block;
+	f->clear_done = 0;
+	if (++f->block == f->blocks)
+		f->block = 0;
+	f->entered++;
+	f->status[SCSP_SOUND_FEED_S_ENTERED / 2] = f->entered;
 }
 
 /* When the slot has moved on, the block it left is cleared, a step at each pass of the driver's loop; a clearing still
@@ -478,19 +553,59 @@ feed_service(uint16_t slot)
 		/* Nothing to follow before CA is this play's (ca_is_new()): the slot is in block 0 until then. Nor CA past
 		 * the ring, which can't be this slot's. */
 		if (ca_is_new(&f->ca_new, b)) {
-			while (b < f->blocks && b != f->block) {
-				feed_clear_finish(f);
-				f->clear = f->block;
-				f->clear_done = 0;
-				if (++f->block == f->blocks)
-					f->block = 0;
-				f->entered++;
-				f->status[SCSP_SOUND_FEED_S_ENTERED / 2] = f->entered;
-			}
+			while (b < f->blocks && b != f->block)
+				feed_advance(f);
 		}
 	}
 	if (f->clear != FILL_NONE)
 		feed_clear_step(f);
+}
+
+/* A short feed's slot moved on by the ticks since the last look. The first tick after the key on counts for nothing
+ * (feed_start()), so the slot is never taken to be further than it is, by at most a tick and a pass of the driver's loop:
+ * a block is left, and cleared, only once the slot has left it. */
+static void
+feed_clock(feed_t *f)
+{
+	for (int16_t ticks = (int16_t)(timer_ticks - f->seen); ticks > 0; ticks--) {
+		f->seen++;
+		f->into += f->next_tick;
+		f->next_tick = f->per_tick;
+		while (f->into >= f->size) {
+			f->into -= f->size;
+			feed_advance(f);
+		}
+	}
+}
+
+/* A short feed's pitch changes: the ticks so far at the old rate, and the one under way at the lower of the two. */
+static uint16_t
+feed_retime(feed_t *f, uint16_t pitch)
+{
+	uint32_t per_tick;
+
+	feed_clock(f);
+	f->pitch = feed_rate(pitch, &per_tick);
+	f->next_tick = (per_tick < f->next_tick) ? per_tick : f->next_tick;
+	f->per_tick = per_tick;
+	return f->pitch;
+}
+
+static __attribute__((noinline)) void
+timed_service(void)
+{
+	for (uint16_t slot = 0; slot < SCSP_SLOT_COUNT; slot++) {
+		if (!(timed_mask & ((uint32_t)1 << slot)))
+			continue;
+
+		feed_t *f = &feeds[slot];
+
+		clock_look();
+		feed_clock(f);
+		if (f->clear != FILL_NONE)
+			feed_clear_step(f);
+		song_service();
+	}
 }
 
 /* Take the slot for its part of a feed: what it played stops, and the part's whole ring is cleared, a step at each
@@ -501,9 +616,12 @@ feed_open(uint16_t slot, const volatile uint16_t *entry)
 	const uint32_t part = ((uint32_t)entry[SCSP_SOUND_E_SA_HI / 2] << SA_HI_SHIFT)
 		| entry[SCSP_SOUND_E_SA_LO / 2];
 	const uint16_t blocks = entry[SCSP_SOUND_E_FEED_BLOCKS / 2];
+	const uint16_t samples = entry[SCSP_SOUND_E_FEED_SAMPLES / 2];
 	feed_t *f = &feeds[slot];
 
-	if ((part & 3) || blocks < SCSP_SOUND_FEED_BLOCKS_MIN || blocks > SCSP_SOUND_FEED_BLOCKS_MAX)
+	if ((part & 3) || blocks < SCSP_SOUND_FEED_BLOCKS_MIN || blocks > SCSP_SOUND_FEED_BLOCKS_MAX
+		|| samples < SCSP_SOUND_FEED_BLOCK_MIN || samples > SCSP_SOUND_RING_BLOCK
+		|| (samples % SCSP_SOUND_FEED_BLOCK_MIN) != 0)
 		return false;
 
 	stream_stop(slot);
@@ -513,6 +631,7 @@ feed_open(uint16_t slot, const volatile uint16_t *entry)
 	f->ring = part + SCSP_SOUND_FEED_RING;
 	f->status = (volatile uint16_t *)(uintptr_t)part;
 	f->blocks = blocks;
+	f->samples = samples;
 	f->block = 0;
 	f->entered = 0;
 	f->cleared = 0;
@@ -563,14 +682,37 @@ feed_start(uint16_t first, const volatile uint16_t *entry)
 	for (uint16_t slot = first; slot < first + slots; slot++) {
 		feed_t *f = &feeds[slot];
 
-		slot_prepare(slot, SCSP_KYONB, f->ring, SCSP_LPCTL_NORMAL << SCSP_LPCTL_SHIFT, 0, SCSP_SOUND_FEED_LEA(f->blocks),
+		uint16_t slot_pitch = pitch;
+
+		if (f->samples < SCSP_SOUND_RING_BLOCK) {
+			slot_pitch = feed_rate(pitch, &f->per_tick);
+			f->pitch = slot_pitch;
+			f->next_tick = f->per_tick;
+			f->size = (uint32_t)f->samples << 16;
+			f->into = 0;
+		}
+		slot_prepare(slot, SCSP_KYONB, f->ring, SCSP_LPCTL_NORMAL << SCSP_LPCTL_SHIFT, 0,
+			(uint16_t)((uint32_t)f->blocks * f->samples),
 			SCSP_EG_FASTEST & SCSP_AR_MASK, SCSP_EG_FASTEST & SCSP_RR_MASK, entry[SCSP_SOUND_E_LEVEL / 2],
-			pitch, entry[((slot == first) ? SCSP_SOUND_E_PAN : SCSP_SOUND_E_FEED_PAN_2) / 2]);
+			slot_pitch, entry[((slot == first) ? SCSP_SOUND_E_PAN : SCSP_SOUND_E_FEED_PAN_2) / 2]);
 		f->started = 1;
 		f->ca_new = 0;
 		ca_forget(slot);
 	}
 	SCSP_SLOT_REG(first, SCSP_SLOT_CONTROL) = shadow[first] | SCSP_KYONEX;
+
+#if !defined(SOUND_DRIVER_TEST_FEED_BY_CA)
+	/* A request from before the key on is taken now, and the first one after it starts the count: nothing is known of
+	 * how long it took to come. */
+	clock_look();
+	for (uint16_t slot = first; slot < first + slots; slot++) {
+		if (feeds[slot].samples < SCSP_SOUND_RING_BLOCK) {
+			feeds[slot].seen = (uint16_t)(timer_ticks + 1);
+			timed_mask |= (uint32_t)1 << slot;
+			active_mask &= ~((uint32_t)1 << slot);
+		}
+	}
+#endif
 	return true;
 }
 
@@ -779,8 +921,10 @@ song_command(uint16_t op, const volatile uint16_t *entry)
 			song_sounder[v] = SONG_OWNER_NONE;
 		}
 		song_wait = (int32_t)song_word(song_next + SCSP_SONG_E_DELTA) << SCSP_SONG_TEMPO_SHIFT;
-		/* Clear timer A's request so the first tick is one that comes after the play (ST-077-R2 p. 96). */
-		SCSP_REG(SCSP_SCIRE) = SCSP_INT_TIMER_A;
+		/* Clear timer A's request so the first tick is one that comes after the play (ST-077-R2 p. 96), and count it
+		 * for the short feeds. */
+		clock_look();
+		song_due = 0;
 		song_active = 1;
 		return true;
 	}
@@ -828,10 +972,11 @@ song_service(void)
 {
 	if (!song_active)
 		return;
-	if (!(SCSP_REG(SCSP_SCIPD) & SCSP_INT_TIMER_A))
+	clock_look();
+	if (!song_due)
 		return;
 
-	SCSP_REG(SCSP_SCIRE) = SCSP_INT_TIMER_A;
+	song_due = 0;
 	song_execute();
 	if (song_active)
 		song_wait -= (int32_t)SCSP_SONG_TICK_SAMPLES * song_tempo;
@@ -868,8 +1013,13 @@ change(const volatile uint16_t *entry)
 		const uint16_t what = c[SCSP_SOUND_C_SLOT / 2];
 		const uint16_t slot = what & SCSP_SOUND_C_SLOT_MASK;
 
-		if (what & SCSP_SOUND_CHANGE_PITCH)
-			SCSP_SLOT_REG(slot, SCSP_SLOT_PITCH) = c[SCSP_SOUND_C_PITCH / 2];
+		if (what & SCSP_SOUND_CHANGE_PITCH) {
+			uint16_t pitch = c[SCSP_SOUND_C_PITCH / 2];
+
+			if (timed_mask & ((uint32_t)1 << slot))
+				pitch = feed_retime(&feeds[slot], pitch);
+			SCSP_SLOT_REG(slot, SCSP_SLOT_PITCH) = pitch;
+		}
 		if (what & SCSP_SOUND_CHANGE_LEVEL) {
 			const uint16_t level = c[SCSP_SOUND_C_LEVEL / 2];
 
@@ -1068,6 +1218,9 @@ start(void)
 	}
 	active_mask = 0;
 	feed_mask = 0;
+	timed_mask = 0;
+	timer_ticks = 0;
+	song_due = 0;
 	ca_known = 0;
 	monitored = 0;
 	monitor_samples = 0;
@@ -1110,7 +1263,11 @@ start(void)
 
 			tail = (tail + 1) % SCSP_SOUND_QUEUE_LENGTH;
 			mailbox[SCSP_SOUND_MB_TAIL / 2] = tail;
+			clock_keep();
 		}
+
+		if (timed_mask)
+			timed_service();
 
 		/* The streams: each one's ring refilled behind its slot, a step each. And the feeds' parts (#17): each
 		 * one's ring cleared behind its slot. The song's tick is looked at after each slot's step, not once after
