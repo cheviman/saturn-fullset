@@ -22,6 +22,7 @@ LIB_SRCS:= \
 	plane_banks.c \
 	pattern_name.c \
 	page_plane.c \
+	cell_cache.c \
 	scroll_plane.c \
 	rotation_plane.c \
 	text.c \
@@ -49,6 +50,7 @@ INSTALL_HEADER_FILES:= \
 	./:pattern_name.h:./layer2d/ \
 	./:scroll_plane.h:./layer2d/ \
 	./:page_plane.h:./layer2d/ \
+	./:cell_cache.h:./layer2d/ \
 	./:rotation_plane.h:./layer2d/ \
 	./:text.h:./layer2d/ \
 	./:text_cache.h:./layer2d/ \
