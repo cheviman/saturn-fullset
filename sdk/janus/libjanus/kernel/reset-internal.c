@@ -81,6 +81,12 @@ __reset(void)
 {
     __machine_still();
 
+    /* A looped sound or a stream's last block would ring for as long as the screen is up (#1213). Nothing of the
+     * crash's report reads the SCSP, so nothing is lost by stopping it first */
+#ifndef RESET_TEST_SOUND_GOES_ON /* sdk/tests/crash_sound's control: __reset() as it was */
+    __machine_sound_still();
+#endif
+
     smpc_smc_cdoff_call();
 
     vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A,
