@@ -197,6 +197,7 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/sprite_types)
 	add_subdirectory(tests/modes)
 	add_subdirectory(tests/mic3d)
+	add_subdirectory(tests/light_tables)
 	# gst_put's tables in a RAM cartridge and from every memory it takes (#1195, mic3d_gst_cart.py).
 	add_subdirectory(tests/mic3d_gst_cart)
 	add_subdirectory(tests/mic3d_guard)

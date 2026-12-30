@@ -2,9 +2,9 @@
  *    Name:         lamps.h
  *    Description:  A model's light from a list of lamps, with the shadows of its own faces (#957): satasset mesh --lamps
  *                  (lamps.c says the file's format and the arithmetic)
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.2.0: groups, #1010)
+ *    Modified:     30-12-2026 (0.3.0: the ambient darkened where the model stands round a corner, #1247)
  *    Author:       Sebastian Toyos
  */
 
@@ -30,6 +30,7 @@ typedef struct {
 	int count;
 	char groups[LAMP_GROUPS_MAX][LAMP_GROUP_NAME];
 	int group_count;
+	double occlude;       // --occlusion's distance, 0 none: how far the model darkens the ambient (#1247)
 } Lamps;
 
 // A triangle that casts a shadow, and the face of the model it is of.
@@ -42,10 +43,10 @@ typedef struct {
 int lamps_read(const char *path, Lamps *lamps);
 void lamps_free(Lamps *lamps);
 
-// The light on a corner of a face: at, the corner; centre, the face's; normal, one long, where it looks. Each channel of
-// out is from 0, none, to 1, the material's colour as it is. The lamps
-// of the group without are left out.
-void lamps_light(const Lamps *lamps, const LampWall *walls, int wall_count, int face, const double *at,
-	const double *centre, const double *normal, int without, double *out);
+// The light on a corner of a face: at, the corner; centre, the face's; normal, one long, where it looks; flat, the face's
+// own, of any length. Each channel of out is from 0, none, to 1, the material's colour as it is. The lamps of the group
+// without are left out. 0, or 1 when there is no memory.
+int lamps_light(const Lamps *lamps, const LampWall *walls, int wall_count, int face, const double *at,
+	const double *centre, const double *normal, const double *flat, int without, double *out);
 
 #endif

@@ -1,9 +1,9 @@
 /**
  *    Name:         lamps.c
  *    Description:  A model's light from a list of lamps, with the shadows of its own faces (#957): satasset mesh --lamps
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.2.0: groups, #1010)
+ *    Modified:     30-12-2026 (0.3.0: --occlusion, the ambient darkened where the model stands round a corner, #1247)
  *    Author:       Sebastian Toyos
  *
  *    The file, one statement a line, "#" to the end of the line a comment, the places in the model's own units:
@@ -24,6 +24,14 @@
  *    wall stands on a floor, the wall would be neither before the lamp nor beside it. A face the start is on, nearer than
  *    LAMP_TOUCH, casts nothing there, and neither does the corner's own. Both sides of a face cast: a wall seen from one
  *    side only still stops a lamp.
+ *
+ *    With --occlusion (#1247) the ambient on a corner is also times the part of the half sphere over it, by its normal, that
+ *    no face of the model takes up within that distance. The half sphere is looked at along the directions of a
+ *    LAMP_GRID by LAMP_GRID grid of the disc under it, each point of the disc lifted straight up to the sphere: so a
+ *    direction weighs as much as the light that comes along it falls on the face, the cosine of its angle with the normal.
+ *    A direction behind the face's own plane, which a smooth normal that leans off its face has, goes into the model and
+ *    is not counted. The rays start where the lamps' do. The answer is a count over a count, and the arithmetic is + - * /
+ *    and sqrt, which IEEE 754 rounds the same everywhere: no library's sine, and no sum whose order could matter.
  */
 
 #include <ctype.h>
@@ -51,6 +59,9 @@
 #define LAMPS_MAX 4096
 #define LAMP_NUMBERS 7
 #define LAMP_AMBIENT_NUMBERS 3
+// The grid's side, a choice: 812 directions of its 1024 points are on the disc, a step of the open part under 1/800,
+// finer than a colour's 1/255.
+#define LAMP_GRID 32
 #define LAMP_BLANKS " \t\r\n"
 
 static int
@@ -249,14 +260,110 @@ wall_stops(const LampWall *wall, const double *from, const double *to)
 	return 1;
 }
 
-void
+// How far, squared, the box round a wall is from a place.
+static double
+wall_far2(const LampWall *wall, const double *from)
+{
+	double far2 = 0.0;
+	for (int k = 0; k < 3; k++) {
+		double least = wall->corners[0][k];
+		double most = least;
+		for (int c = 1; c < 3; c++) {
+			least = wall->corners[c][k] < least ? wall->corners[c][k] : least;
+			most = wall->corners[c][k] > most ? wall->corners[c][k] : most;
+		}
+		double out = from[k] < least ? least - from[k] : from[k] > most ? from[k] - most : 0.0;
+		far2 += out * out;
+	}
+	return far2;
+}
+
+// The part of the half sphere over normal that no wall takes up within distance of from, 0 to 1, into open. 0, or 1 when
+// there is no memory.
+static int
+open_part(const LampWall *walls, int wall_count, int face, double distance, const double *from, const double *normal,
+	const double *flat, double *open)
+{
+	*open = 1.0;
+	// Two ways across the normal, from the axis it leans on least.
+	int least = fabs(normal[1]) < fabs(normal[0]) ? 1 : 0;
+	least = fabs(normal[2]) < fabs(normal[least]) ? 2 : least;
+	double axis[3] = { 0.0, 0.0, 0.0 };
+	axis[least] = 1.0;
+	double side[3], other[3];
+	cross(normal, axis, side);
+	double length = sqrt(dot(side, side));
+	if (!(length > 0.0)) {
+		return 0;
+	}
+	for (int k = 0; k < 3; k++) {
+		side[k] /= length;
+	}
+	cross(normal, side, other);
+	// The face's plane, turned to the side the normal looks.
+	double turn = dot(flat, normal) < 0.0 ? -1.0 : 1.0;
+	// The walls a ray could reach, once for all of them.
+	int *near = (int *)malloc(((size_t)wall_count + 1) * sizeof(int));
+	if (!near) {
+		return 1;
+	}
+	int near_count = 0;
+	for (int w = 0; w < wall_count; w++) {
+		if (walls[w].face != face && wall_far2(&walls[w], from) <= distance * distance) {
+			near[near_count++] = w;
+		}
+	}
+	int looked = 0;
+	int stopped = 0;
+	for (int i = 0; near_count > 0 && i < LAMP_GRID; i++) {
+		for (int j = 0; j < LAMP_GRID; j++) {
+			double x = (double)(2 * i + 1 - LAMP_GRID) / LAMP_GRID;
+			double y = (double)(2 * j + 1 - LAMP_GRID) / LAMP_GRID;
+			double r2 = x * x + y * y;
+			if (!(r2 < 1.0)) {
+				continue;
+			}
+			double z = sqrt(1.0 - r2);
+			double way[3], to[3];
+			for (int k = 0; k < 3; k++) {
+				way[k] = side[k] * x + other[k] * y + normal[k] * z;
+				to[k] = from[k] + way[k] * distance;
+			}
+			if (!(dot(way, flat) * turn > 0.0)) {
+				continue;
+			}
+			looked++;
+			int hit = 0;
+			for (int w = 0; !hit && w < near_count; w++) {
+				hit = wall_stops(&walls[near[w]], from, to);
+			}
+			stopped += hit;
+		}
+	}
+	free(near);
+	if (looked > 0) {
+		*open = (double)(looked - stopped) / looked;
+	}
+	return 0;
+}
+
+int
 lamps_light(const Lamps *lamps, const LampWall *walls, int wall_count, int face, const double *at,
-	const double *centre, const double *normal, int without, double *out)
+	const double *centre, const double *normal, const double *flat, int without, double *out)
 {
 	double from[3];
 	for (int k = 0; k < 3; k++) {
 		from[k] = at[k] + (centre[k] - at[k]) * LAMP_INSIDE;
 		out[k] = lamps->ambient[k];
+	}
+	if (lamps->occlude > 0.0) {
+		double open;
+		if (open_part(walls, wall_count, face, lamps->occlude, from, normal, flat, &open)) {
+			return 1;
+		}
+		for (int k = 0; k < 3; k++) {
+			out[k] *= open;
+		}
 	}
 	for (int i = 0; i < lamps->count; i++) {
 		const Lamp *lamp = &lamps->items[i];
@@ -286,4 +393,5 @@ lamps_light(const Lamps *lamps, const LampWall *walls, int wall_count, int face,
 	for (int k = 0; k < 3; k++) {
 		out[k] = out[k] < 1.0 ? out[k] : 1.0;
 	}
+	return 0;
 }

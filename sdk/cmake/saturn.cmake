@@ -353,6 +353,10 @@
 #   	[LAMPS <file>]                    # mesh: the light of a list of lamps, with the model's own shadows, in its faces'
 #   	                                  # Gouraud tables (#957; tools/asset/lamps.c says the file); the lamps
 #   	                                  # that name a group change while the program runs (#1010, lamp_group_set)
+#   	[OCCLUSION <distance>]            # mesh: with LAMPS, their ambient darkened on each corner by how much of the model
+#   	                                  # stands round it within that distance, in the model's units (#1247)
+#   	[LIGHT_TABLES <count>]            # mesh: the light of textured faces of 16 colours multiplied into their lookup
+#   	                                  # tables, <count> of them at most, 32 bytes of VDP1 VRAM each (#1245)
 #   	[LEVEL_FACES <count>...]          # mesh: its levels of detail (#1015), each of that many faces at most, fewer than
 #   	                                  # the one before; a count the model can't get to fails, saying the fewest it can
 #   	[LEVEL_ERROR <dots>]              # mesh: how far a level may be off the model, in dots of the screen, at the size
