@@ -38,6 +38,12 @@ title_load(void)
 }
 ```
 
+Up to 8 files are open at once. Each holds 2,048 bytes of the heap, its sector buffer, from `fopen` or `open` until it
+is closed (`fopen` takes its own `FILE` there too): a program that takes the whole heap for itself leaves that much for
+its files, or opens them first. With no room for one, `open` gives -1 with `errno`
+`ENOMEM`, and `fopen` `NULL`. Like `malloc`, open and close
+files from one CPU, outside interrupts.
+
 `fread` waits for the drive. On a console's own drive a read elsewhere on the disc took about 113 ms to start and 7.7
 ms a sector, so load between scenes, and in few files read from start to end.
 

@@ -3,10 +3,12 @@
  *    Description:  The disc's files through stdio (#195): fopen, fread, fseek and ftell on files the build put on
  *                  the disc in a folder (FOLDERS data), their names as they were (lower case, spaces, long), and
  *                  the errors POSIX gives for a missing file, a folder, a write and too many files. Each check
- *                  prints a line through stdout (the master's SCI), and file.py reads them.
- *    Version:      0.1.0
+ *                  prints a line through stdout (the master's SCI), and file.py reads them. And the heap (#1220): a file
+ *                  open holds its sector buffer there, closing gives it back, and with no room open() says ENOMEM.
+ *    Version:      0.2.0
  *    Created:      26-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     30-12-2026 (0.2.0: eight files read at once, and the heap's three checks, #1220),
+ *                  26-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The reference for the long file's bytes is the same file linked into the program (BUILTIN_ASSETS long_json),
@@ -16,11 +18,13 @@
  */
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <janus.h>
 
@@ -37,6 +41,14 @@
 
 // libjanus's table of open files (libc/sys/file.c, FILE_OPEN_MAX): this many fopens at once, the next refused.
 #define FILES_AT_ONCE		8
+
+// What each of the files open at once reads, each from a place of its own: the last ends inside the long file.
+// None of the places covers the byte the control's disc changes (CMakeLists.txt, 3000).
+#define EACH_LENGTH		16
+#define EACH_APART		700
+
+// Opening and closing again and again: enough that a byte lost each time would show.
+#define CYCLES			32
 
 // The two files read in turns: this many bytes of each, a few at a time.
 #define INTERLEAVED_LENGTH	100
@@ -191,6 +203,55 @@ _check_errors(void)
 	_check_refused("append", HELLO_PATH, "ab", EROFS);
 }
 
+// What the program's heap has in use: its blocks and their bytes.
+typedef struct {
+	uint32_t blocks;
+	uint32_t bytes;
+} heap_use_t;
+
+static void
+_heap_count(const mm_stats_walk_entry_t *at)
+{
+	heap_use_t * const use = at->work;
+
+	if (at->used) {
+		use->blocks++;
+		use->bytes += at->size;
+	}
+}
+
+static heap_use_t
+_heap_use(void)
+{
+	heap_use_t use = { 0, 0 };
+
+	mm_stats_type_walk(MM_STATS_TYPE_USER, _heap_count, &use);
+
+	return use;
+}
+
+// Each of the files open at once reads its own bytes: a buffer two of them shared would give one the other's.
+static bool
+_read_each(FILE * const files[FILES_AT_ONCE], char *detail, size_t detail_size)
+{
+	uint8_t got[EACH_LENGTH];
+
+	// Twice over, so the second time each file's place is where its own first read left it.
+	for (int turn = 0; turn < 2; turn++) {
+		for (int i = 0; i < FILES_AT_ONCE; i++) {
+			const long at = (i * EACH_APART) + (turn * EACH_LENGTH);
+
+			if ((files[i] == NULL) || ((turn == 0) && (fseek(files[i], at, SEEK_SET) != 0)) ||
+			    (fread(got, 1, sizeof(got), files[i]) != sizeof(got)) || (memcmp(got, &long_json[at], sizeof(got)) != 0)) {
+				snprintf(detail, detail_size, "file %d, at %ld: not the build's bytes", i, at);
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
 static void
 _check_many(void)
 {
@@ -198,12 +259,17 @@ _check_many(void)
 	int opened = 0;
 
 	for (int i = 0; i < FILES_AT_ONCE; i++) {
-		files[i] = fopen(HELLO_PATH, "rb");
+		files[i] = fopen(LONG_PATH, "rb");
 		opened += files[i] != NULL;
 	}
 
 	_check("files at once", opened == FILES_AT_ONCE, "fewer than 8 fopens of one file at once worked");
 	_check_refused("one too many", HELLO_PATH, "rb", EMFILE);
+
+	char detail[96];
+	const bool each = _read_each(files, detail, sizeof(detail));
+
+	_check("eight read right", each, detail);
 
 	if (files[0] != NULL) {
 		fclose(files[0]);
@@ -216,6 +282,82 @@ _check_many(void)
 		if (files[i] != NULL) {
 			fclose(files[i]);
 		}
+	}
+}
+
+// The heap (#1220): a file open holds its sector buffer there, and closing it leaves the heap as it was.
+static void
+_check_memory(void)
+{
+	char detail[128];
+
+	const heap_use_t before = _heap_use();
+	heap_use_t held = before;
+	int cycles = 0;
+
+	for (int i = 0; i < CYCLES; i++) {
+		FILE * const f = fopen(HELLO_PATH, "rb");
+
+		if (f == NULL) {
+			break;
+		}
+
+		char c;
+
+		if (fread(&c, 1, 1, f) == 1) {
+			held = _heap_use();
+			cycles++;
+		}
+
+		fclose(f);
+	}
+
+	const heap_use_t after = _heap_use();
+
+	snprintf(detail, sizeof(detail), "%d cycles; %u bytes in %u blocks before, %u open, %u in %u after", cycles,
+	    (unsigned int)before.bytes, (unsigned int)before.blocks, (unsigned int)held.bytes, (unsigned int)after.bytes,
+	    (unsigned int)after.blocks);
+
+	_check("memory back", (cycles == CYCLES) && ((held.bytes - before.bytes) >= SECTOR_SIZE) &&
+	    (after.bytes == before.bytes) && (after.blocks == before.blocks), detail);
+
+	// With the heap taken whole, open() has no buffer to give: ENOMEM, and it opens again once there is room.
+	void *taken = NULL;
+
+	for (size_t size = HWRAM_SIZE; size >= sizeof(void *); size /= 2) {
+		void *block;
+
+		while ((block = malloc(size)) != NULL) {
+			*(void **)block = taken;
+			taken = block;
+		}
+	}
+
+	errno = 0;
+
+	const int refused = open(HELLO_PATH, O_RDONLY);
+	const int got = errno;
+
+	while (taken != NULL) {
+		void * const next = *(void **)taken;
+
+		free(taken);
+		taken = next;
+	}
+
+	const int again = open(HELLO_PATH, O_RDONLY);
+
+	snprintf(detail, sizeof(detail), "open with no room gave %d, errno %d (want -1, %d); with room %d", refused, got,
+	    ENOMEM, again);
+
+	_check("no memory", (refused == -1) && (got == ENOMEM) && (again >= 0), detail);
+
+	if (refused >= 0) {
+		close(refused);
+	}
+
+	if (again >= 0) {
+		close(again);
 	}
 }
 
@@ -279,6 +421,7 @@ main(void)
 	_check_errors();
 	_check_many();
 	_check_interleaved();
+	_check_memory();
 
 	printf("file: %d of %d\n", _passed, _checks);
 

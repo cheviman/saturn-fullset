@@ -2,9 +2,11 @@
  *    Name:         file.c
  *    Description:  open, read, write, lseek and close for files on the disc, read only (#195): what picolibc's
  *                  fopen and fdopen call, which libjanus didn't give.
- *    Version:      0.4.0
+ *                  A file's sector buffer is taken from the heap when it is opened and given back when it is closed.
+ *    Version:      0.5.0
  *    Created:      26-11-2026
- *    Modified:     27-12-2026 (0.4.0: read, write and close give their names to libnet when a program has it, #47),
+ *    Modified:     30-12-2026 (0.5.0: the sector buffers from malloc(), no 16 KB in .bss for naming fopen(), #1220),
+ *                  27-12-2026 (0.4.0: read, write and close give their names to libnet when a program has it, #47),
  *                  24-12-2026 (0.3.0: a file read in order is read in one trip of the drive, cd_block_ahead_read(),
  *                  #1023),
  *                  21-12-2026 (0.2.0: read() takes a read's sectors with one Play, cd_block_bytes_read(), #911),
@@ -16,6 +18,7 @@
 #include <fcntl.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -34,14 +37,20 @@
 // A sector's bytes: ECMA-119's logical block, CDFS_SECTOR_SIZE (cd-block.h).
 #define FILE_SECTOR_SIZE CDFS_SECTOR_SIZE
 
+// A file open holds CDFS_SECTOR_SIZE bytes of the heap, its sector buffer, from open() to close(); this table holds no
+// sector. Until #1220 (Sebastian Toyos, 30-12-2026) the eight buffers were in it: a program that named fopen(), even in
+// a path never taken, carried 16 KB of them in high work RAM, since the linker can't know which calls are never made.
+// The buffer is malloc()'s, as the FILE that picolibc's fopen() takes for itself: a program that calls no malloc() of
+// its own has the heap too (__mm_init makes it before the constructors), and one with a rule (mm/malloc_rule.h) or an
+// allocator of its own says where the buffers go. The CPU writes them, at an even address: any memory serves.
 struct _file_slot {
-	bool in_use;
 	fad_t starting_fad;
 	uint32_t size;
 	uint32_t position;
 	int32_t buffer_sector; // -1 if the buffer holds no sector
-	// Aligned: the CD block's transfer writes it 16 bits at a time, and sector_buffer_t is packed.
-	_Alignas(4) sector_buffer_t buffer;
+	// NULL while the slot is free. The CD block's transfer writes it 16 bits at a time: malloc() aligns it for that,
+	// though sector_buffer_t is packed.
+	sector_buffer_t *buffer;
 };
 
 static struct _file_slot _files[FILE_OPEN_MAX];
@@ -56,7 +65,7 @@ _slot_get(int fd)
 
 	const int slot = fd - FILE_FD_FIRST;
 
-	if (!_files[slot].in_use) {
+	if (_files[slot].buffer == NULL) {
 		return -1;
 	}
 
@@ -99,8 +108,16 @@ open(const char *path, int flags, ...)
 
 	// Find a free slot.
 	for (int i = 0; i < FILE_OPEN_MAX; i++) {
-		if (!_files[i].in_use) {
-			_files[i].in_use = true;
+		if (_files[i].buffer == NULL) {
+			// Now and not at the first read(): a heap with no room is open()'s error, which fopen() gives as NULL.
+			sector_buffer_t * const buffer = malloc(sizeof(*buffer));
+
+			if (buffer == NULL) {
+				errno = ENOMEM; // Janus's malloc() leaves errno as it was
+				return -1;
+			}
+
+			_files[i].buffer = buffer;
 			_files[i].starting_fad = entry.starting_fad;
 			_files[i].size = entry.size;
 			_files[i].position = 0;
@@ -152,7 +169,7 @@ __file_read(int fd, void *buf, size_t count)
 		const size_t bytes_in_sector = FILE_SECTOR_SIZE - byte_in_sector;
 		const size_t chunk = bytes_in_sector < to_read ? bytes_in_sector : to_read;
 
-		memcpy(dst, f->buffer.buffer8 + byte_in_sector, chunk);
+		memcpy(dst, f->buffer->buffer8 + byte_in_sector, chunk);
 
 		f->position += chunk;
 		offset = chunk;
@@ -174,7 +191,7 @@ __file_read(int fd, void *buf, size_t count)
 		const bool in_order = from == 0 || f->buffer_sector == (int32_t)from - 1;
 		const uint32_t ahead = in_order ? (f->size - 1) / FILE_SECTOR_SIZE - last : 0;
 
-		if (cd_block_ahead_read(f->starting_fad, f->position, dst + offset, rest, f->buffer.buffer8, ahead) != 0) {
+		if (cd_block_ahead_read(f->starting_fad, f->position, dst + offset, rest, f->buffer->buffer8, ahead) != 0) {
 			f->buffer_sector = -1;
 			errno = EIO;
 			return -1;
@@ -252,7 +269,8 @@ __file_close(int fd)
 		return -1;
 	}
 
-	_files[slot].in_use = false;
+	free(_files[slot].buffer);
+	_files[slot].buffer = NULL;
 
 	return 0;
 }
