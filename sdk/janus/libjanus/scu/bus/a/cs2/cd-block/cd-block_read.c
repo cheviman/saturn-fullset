@@ -2,9 +2,11 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.8.1
+ *    Version:      0.9.0
  *    Created:      10-12-2026
- *    Modified:     29-12-2026 (0.8.1: a sector waiting for a V blank to go by starves too, #1207);
+ *    Modified:     29-12-2026 (0.9.0: a stream may read its sound as these reads (__cd_read_keeper_set()): the
+ *                  blocking reads are then reads of the queue too, and the stream goes on while one is waited for, #1224);
+ *                  29-12-2026 (0.8.1: a sector waiting for a V blank to go by starves too, #1207);
  *                  29-12-2026 (0.8.0: a range past the disc's lead-out refused, CD_READ_ERROR_RANGE; the lead-out is read
  *                  by cd_block_init(), so no first read of a frame waits for it, #1179);
  *                  28-12-2026 (0.7.1: stats.blank counts no sector whose command hasn't gone out, #982);
@@ -248,6 +250,8 @@ static cd_read_t _gone = { .state = CD_READ_STATE_CANCELLED };
 // The ended reads cd_read_update() is telling, in order: a done that starts one of them again takes it out, as
 // cd_read_start() takes a read out of _ended. Only the program's calls touch it, never a tick.
 static cd_read_t *_telling = NULL;
+// What goes on while the program waits for a read (__cd_read_keeper_set()), or NULL.
+static void (*_keeper)(void) = NULL;
 
 static struct {
 	phase_t phase;
@@ -1762,11 +1766,51 @@ _tick(void)
 
 // ---------- The other reads ----------
 
+static void _live_wait(const cd_read_t *read, uint32_t fields, uint32_t *left);
+
+// A blocking read while something has to go on (_keeper): a read of the queue, before every other but the keeper's own,
+// waited for here. False where it can't be one, and then it is made as with no keeper.
+static bool
+_queued_read(fad_t fad, void *output_buffer, uint32_t length, int *ret)
+{
+	// The reads go by the timer's interrupt, at level 15: with that level masked none would ever end.
+	if (cpu_intc_mask_get() >= 15) {
+		return false;
+	}
+
+	cd_read_t read = {
+		.fad = fad,
+		.length = length,
+		.buffer = output_buffer,
+		.priority = __CD_READ_PRIORITY_BLOCKING,
+		.cut = true
+	};
+
+	if (cd_read_start(&read) != CD_READ_OK) {
+		return false;
+	}
+
+	uint32_t left = 0;
+
+	_live_wait(&read, 0, &left);
+	*ret = (read.state == CD_READ_STATE_DONE) ? 0 :
+	    ((read.error != 0) ? (int)read.error : CD_BLOCK_ERROR_TIMEOUT);
+	cd_read_release(&read);
+	return true;
+}
+
 // cd_block_sector_read() and cd_block_sectors_read() while a read is queued: the sector being taken is ended, the
-// drive stopped, the read made as those calls make it with no hook, and the drive given back (cd-block.h).
+// drive stopped, the read made as those calls make it with no hook, and the drive given back (cd-block.h). With a
+// keeper it is a read of the queue instead, so what the keeper reads goes on.
 static int
 _hook(fad_t fad, void *output_buffer, uint32_t length)
 {
+	int queued;
+
+	if (_keeper != NULL && _queued_read(fad, output_buffer, length, &queued)) {
+		return queued;
+	}
+
 	_stop();
 
 	// To a step with no command out, past any sector being taken. The master spins here, a transfer of the DMAC's
@@ -2048,6 +2092,10 @@ _live_wait(const cd_read_t *read, uint32_t fields, uint32_t *left)
 		const uint32_t now = _clock();
 		cpu_intc_mask_set(mask);
 
+		if (_keeper != NULL) {
+			_keeper();
+		}
+
 		if (now - from >= field) {
 			from += field;
 			if (*left != 0) {
@@ -2144,7 +2192,7 @@ cd_read_update(void)
 		}
 	} else {
 		_stop();
-		if (cd_block_read_hook_get() == _hook) {
+		if (cd_block_read_hook_get() == _hook && _keeper == NULL) {
 			cd_block_read_hook_set(NULL);
 		}
 	}
@@ -2195,6 +2243,18 @@ bool
 cd_read_busy(void)
 {
 	return (_queue != NULL) || (_e.read != NULL) || _e.sent || (_e.phase != PHASE_IDLE);
+}
+
+void
+__cd_read_keeper_set(void (*keeper)(void))
+{
+	_keeper = keeper;
+	if (keeper != NULL) {
+		// The blocking reads are the queue's from now on, between two reads too.
+		cd_block_read_hook_set(_hook);
+	} else if (!cd_read_busy() && cd_block_read_hook_get() == _hook) {
+		cd_block_read_hook_set(NULL);
+	}
 }
 
 void

@@ -3,9 +3,11 @@
  *    Description:  Streamed sound (#17): see stream.h. The windows in work RAM, the decoding and the feeds, from one
  *                  call a turn of the program's loop. The drive's reads, and the other reads while a sound plays, are
  *                  drive.c's, which the video player reads with too (#400).
- *    Version:      0.11.0
+ *    Version:      0.12.0
  *    Created:      30-11-2026
- *    Modified:     28-12-2026 (0.11.0: how much one update may do, codec_stream_config_t's update_sectors and one_share,
+ *    Modified:     29-12-2026 (0.12.0: a sound given a buffer to read ahead into reads by cd-block/read.h, and the
+ *                  program's reads go on while it plays, codec_stream_config_t's shared, #1224);
+ *                  28-12-2026 (0.11.0: how much one update may do, codec_stream_config_t's update_sectors and one_share,
  *                  #1122);
  *                  26-12-2026 (0.10.0: the samples by the SCU's DMA, codec_stream_config_t's dma, #1070);
  *                  26-12-2026 (0.9.0: a sound begins at any sample, says where it is and pauses, #1046);
@@ -30,6 +32,11 @@
  *    and takes it from the CD block, a sector at a time, into the window: the part of the sequence in work RAM, where
  *    the frames are found by the same order. qoa_feed.c decodes them into the sound's feed. drive.c's commands are
  *    posted, and their answers read between two chunks of the decoding (drive.h).
+ *
+ *    A sound with a buffer of the program's (codec_stream_config_t's shared, #1224) has no client of drive.c's: its
+ *    window is that buffer, and what fills it are reads of cd-block/read.h's queue, ahead of the program's own, asked
+ *    for when what is ahead comes down to a mark and until the buffer is full (_refill()). So one engine sends every
+ *    command to the CD block. The sequence, the window's positions and the decoding are the same as with a client.
  */
 
 #include <errno.h>
@@ -72,6 +79,19 @@
 // What is decoded before the sound starts: half the feed, and at least the two blocks its slots need clear of the
 // writer (scsp/sound.h) and one more to write in.
 #define START_BLOCKS_MIN	3
+
+// A sound's reads when the program shares the drive with it (#1224). Overridden by sdk/tests/audio_stream's control,
+// which takes the sound's priority away.
+#ifndef CODEC_STREAM_SHARED_PRIORITY
+#define CODEC_STREAM_SHARED_PRIORITY	__CD_READ_PRIORITY_STREAM
+#endif
+// The time of its sound a buffer's mark leaves ahead when the program says none: what a read of the program's under
+// way has left to go, its range of CD_READ_RANGE_SECTORS or so (0.4 s at 2x, more where the windows are short), and a
+// seek there (0.7 s the longest one measured, drive.c's SEEK_MOST_MS), with room to spare. The feed's decoded samples
+// are on top. //? Not measured on the console.
+#define MARK_MS			2000
+// A read's pieces queued at once: a buffer's end, and the file's, each split a fill in two.
+#define PIECES			2
 
 // The frame header's first longword is the channels and the rate, and its second the samples and the bytes (qoa.c).
 #define HEADER_CHANNELS_SHIFT	24
@@ -121,6 +141,25 @@ typedef struct sound {
 	uint8_t *window;
 	uint32_t window_size;
 	uint32_t *slot_info;
+
+	// With the drive shared (#1224): whether the window is the program's buffer and reads of the queue fill it; the
+	// reads, the oldest at head, and how many; the file's sector the next one begins with, or DRIVE_SECTOR_NONE; the
+	// sectors asked for and not yet in the window; whether it goes on asking until the buffer is full, and whether it
+	// has been full once; and the fails in a row, and the updates the oldest read has had nothing of.
+	bool shared;
+	struct {
+		cd_read_t read[PIECES];
+		uint32_t accounted[PIECES];
+		uint8_t head;
+		uint8_t count;
+		uint32_t next;
+		uint32_t asked;
+		uint32_t mark;
+		bool filling;
+		bool filled;
+		uint32_t tries;
+		uint32_t waited;
+	} reads;
 } sound_t;
 
 // Each sound's buffers, for any configuration. The second's are only in a program that calls codec_stream_sound_init():
@@ -153,6 +192,7 @@ static sound_t _sounds[CODEC_STREAM_SOUNDS] = {
 };
 
 static void _work(void);
+static void _keep(void);
 static uint32_t _frame_open(void *owner, qoa_feed_piece_t *piece);
 static void _frame_close(void *owner);
 
@@ -274,6 +314,171 @@ _window_begin(sound_t *s, uint32_t offset)
 	s->decoder.get = offset & SECTOR_MASK;
 }
 
+// ---------- The shared drive's reads ----------
+
+// The sectors of the window not yet decoded from, the one get is in among them.
+static uint32_t
+_sectors_ahead(const sound_t *s)
+{
+	return (s->decoder.put - (s->decoder.get & ~(uint32_t)SECTOR_MASK)) / SECTOR_SIZE;
+}
+
+// What has come of the reads, into the window: the oldest read's sectors first, for the next one begins after its end.
+// A failed one is asked for again from what it left, FRAME_TRIES times in a row, and then the sound fails.
+static void
+_reads_take(sound_t *s)
+{
+	while (s->reads.count != 0) {
+		const uint32_t at = s->reads.head;
+		cd_read_t * const read = &s->reads.read[at];
+		// The state before the bytes: a read that ends between the two is taken whole the next time.
+		const cd_read_state_t state = read->state;
+		const uint32_t came = (read->bytes - s->reads.accounted[at]) / SECTOR_SIZE;
+
+		if (came != 0) {
+			s->reads.accounted[at] += came * SECTOR_SIZE;
+			s->decoder.put += came * SECTOR_SIZE;
+			s->reads.asked -= came;
+			s->stats.sectors += came;
+			s->reads.tries = 0;
+			s->reads.waited = 0;
+		}
+		if (state == CD_READ_STATE_QUEUED || state == CD_READ_STATE_READING) {
+			return;
+		}
+
+		cd_read_release(read);
+		if (state != CD_READ_STATE_DONE || s->reads.accounted[at] != read->length) {
+			// Asked again from the sector after the last that came, what was queued after it too.
+			const uint32_t sector = (uint32_t)(read->fad - s->file.fad) + s->reads.accounted[at] / SECTOR_SIZE;
+
+			for (uint32_t i = 0; i < PIECES; i++) {
+				cd_read_release(&s->reads.read[i]);
+			}
+			s->reads.count = 0;
+			s->reads.asked = 0;
+			s->reads.next = sector;
+			s->stats.read_again++;
+			if (++s->reads.tries > FRAME_TRIES) {
+				codec_stream_sound_stop((uint32_t)(s - _sounds));
+				s->state = CODEC_STREAM_FAILED;
+			}
+			return;
+		}
+		s->reads.head = (uint8_t)((at + 1) % PIECES);
+		s->reads.count--;
+	}
+}
+
+// One more read of the sequence's next sectors, up to the buffer's end and the file's: whether there was one to ask.
+static bool
+_read_ask(sound_t *s, bool urgent)
+{
+	const uint32_t window = s->window_size / SECTOR_SIZE;
+	const uint32_t used = _sectors_ahead(s) + s->reads.asked;
+
+	if (s->reads.count == PIECES || s->reads.next == DRIVE_SECTOR_NONE || used >= window) {
+		return false;
+	}
+
+	const uint32_t slot = (s->decoder.put / SECTOR_SIZE + s->reads.asked) % window;
+	const uint32_t to_wrap = window - slot;
+	const uint32_t to_end = s->sectors - s->reads.next;
+	uint32_t count = window - used;
+
+	count = (count < to_wrap) ? count : to_wrap;
+	count = (count < to_end) ? count : to_end;
+
+	const uint32_t at = (s->reads.head + s->reads.count) % PIECES;
+	cd_read_t * const read = &s->reads.read[at];
+
+	*read = (cd_read_t) {
+		.fad = s->file.fad + s->reads.next,
+		.length = count * SECTOR_SIZE,
+		.buffer = &s->window[slot * SECTOR_SIZE],
+		.priority = CODEC_STREAM_SHARED_PRIORITY,
+		.cut = urgent
+	};
+	if (cd_read_start(read) != CD_READ_OK) {
+		return false;
+	}
+	s->reads.accounted[at] = 0;
+	s->reads.count++;
+	s->reads.asked += count;
+	s->stats.refills++;
+
+	// The sequence goes on: to the loop's sector after the file's last one.
+	s->reads.next = (count < to_end) ? s->reads.next + count :
+	    _sector_next(s, s->reads.next + count - 1);
+	return true;
+}
+
+// Takes what has come and, when what is ahead is down to the mark, fills the buffer. At the mark's half, or with the
+// sound not begun, the read goes at once and not at the end of the range the drive is reading.
+static void
+_refill(sound_t *s)
+{
+	_reads_take(s);
+	if (!_active(s)) {
+		return;
+	}
+
+	const uint32_t ahead = _sectors_ahead(s);
+	const bool urgent = s->state == CODEC_STREAM_STARTING || ahead <= s->reads.mark / 2;
+
+	if (s->reads.count != 0) {
+		s->reads.waited++;
+		if (s->reads.waited > s->stats.refill_wait_max) {
+			s->stats.refill_wait_max = s->reads.waited;
+		}
+		if (urgent) {
+			s->reads.read[s->reads.head].cut = true;
+		}
+	}
+	if (ahead <= s->reads.mark) {
+		s->reads.filling = true;
+	}
+	while (s->reads.filling && _read_ask(s, urgent)) {
+	}
+	if (s->reads.filling && ahead + s->reads.asked >= s->window_size / SECTOR_SIZE) {
+		s->reads.filling = false;
+		s->reads.filled = true;
+	}
+}
+
+// The reads are taken back, and the buffer is the program's again.
+static void
+_reads_stop(sound_t *s)
+{
+	for (uint32_t i = 0; i < PIECES; i++) {
+		cd_read_release(&s->reads.read[i]);
+	}
+	s->reads.head = 0;
+	s->reads.count = 0;
+	s->reads.asked = 0;
+}
+
+// What a program shares the drive with goes on while the program waits for a read, and in its long work (#394).
+static void
+_keep(void)
+{
+	codec_stream_update();
+}
+
+// Whether a shared sound plays: the drive is this stream's from the others' players, and the reads keep it going.
+static void
+_shared_hooks(void)
+{
+	bool shared = false;
+
+	for (uint32_t i = 0; i < CODEC_STREAM_SOUNDS; i++) {
+		shared = shared || (_active(&_sounds[i]) && _sounds[i].shared);
+	}
+	__drive_shared_set(shared ? &_stream : NULL);
+	__cd_read_keeper_set(shared ? _keep : NULL);
+	cd_block_service_hook_set(shared ? _keep : NULL);
+}
+
 // ---------- The decoding ----------
 
 // The frame at get, if all of it is in the window: opens it. One that isn't the frame the file must have there is read
@@ -320,8 +525,12 @@ _frame_open(void *owner, qoa_feed_piece_t *piece)
 		s->stats.bad_header[1] = header[1];
 		s->stats.bad_where = (s->stats.loops << WHERE_LOOPS_SHIFT) | (s->decoder.frame & COUNT_MASK);
 		s->stats.bad_get = s->decoder.get;
-		s->stats.bad_slot = s->slot_info[slot];
-		s->stats.bad_slot_before = s->slot_info[(slot + sectors - 1) % sectors];
+		// A shared sound's sectors come through cd-block/read.h, which keeps no figures of each: its buffer may
+		// have more slots than slot_info.
+		if (!s->shared) {
+			s->stats.bad_slot = s->slot_info[slot];
+			s->stats.bad_slot_before = s->slot_info[(slot + sectors - 1) % sectors];
+		}
 		s->stats.bad_slot_head[0] = head[0];
 		s->stats.bad_slot_head[1] = head[1];
 	}
@@ -332,10 +541,18 @@ _frame_open(void *owner, qoa_feed_piece_t *piece)
 		return 0;
 	}
 	s->stats.read_again++;
-	// A sector of the old sequence on its way ends first, and nothing more of it is taken this update.
-	__drive_client_hold(&s->drive);
+
 	const uint32_t offset = _frame_offset(info, s->decoder.frame);
 
+	if (s->shared) {
+		_reads_stop(s);
+		_window_begin(s, offset);
+		s->reads.next = offset / SECTOR_SIZE;
+		s->reads.filling = true;
+		return 0;
+	}
+	// A sector of the old sequence on its way ends first, and nothing more of it is taken this update.
+	__drive_client_hold(&s->drive);
 	_window_begin(s, offset);
 	__drive_client_seek(&s->drive, offset / SECTOR_SIZE);
 	return 0;
@@ -437,7 +654,11 @@ _least(sound_t *s)
 	if (ahead < s->stats.samples_ahead_min) {
 		s->stats.samples_ahead_min = ahead;
 	}
-	if (s->drive.reads.filled && s->drive.reads.request != DRIVE_SECTOR_NONE &&
+	if (s->shared) {
+		if (s->reads.filled && s->reads.next != DRIVE_SECTOR_NONE && _sectors_ahead(s) < s->stats.sectors_ahead_min) {
+			s->stats.sectors_ahead_min = _sectors_ahead(s);
+		}
+	} else if (s->drive.reads.filled && s->drive.reads.request != DRIVE_SECTOR_NONE &&
 	    s->drive.reads.buffered < s->stats.sectors_ahead_min) {
 		s->stats.sectors_ahead_min = s->drive.reads.buffered;
 	}
@@ -454,7 +675,11 @@ _work(void)
 
 		if (_active(s)) {
 			_least(s);
-			s->drive.reads.takes = s->config.update_sectors;
+			if (s->shared) {
+				_refill(s);
+			} else {
+				s->drive.reads.takes = s->config.update_sectors;
+			}
 		}
 	}
 	__drive_step(false);
@@ -495,6 +720,12 @@ _init(uint32_t sound, const codec_stream_config_t *config, const struct __codec_
 	    __CODEC_STREAM_SLICES(config->updates) > buffers->slices) {
 		return CODEC_STREAM_ERROR_ARGUMENT;
 	}
+	if (config->shared != NULL && (config->shared_sectors < CODEC_STREAM_SHARED_SECTORS_MIN ||
+	    config->shared_sectors > CODEC_STREAM_SHARED_SECTORS_MAX ||
+	    (config->shared_sectors & (config->shared_sectors - 1)) != 0 ||
+	    ((uintptr_t)config->shared & (__CODEC_STREAM_LINE - 1)) != 0)) {
+		return CODEC_STREAM_ERROR_ARGUMENT;
+	}
 	// The other sound's slots are its own.
 	for (uint32_t i = 0; i < CODEC_STREAM_SOUNDS; i++) {
 		const sound_t * const other = &_sounds[i];
@@ -523,8 +754,9 @@ _init(uint32_t sound, const codec_stream_config_t *config, const struct __codec_
 	if (s->config.update_sectors == 0) {
 		s->config.update_sectors = UPDATE_SECTORS;
 	}
-	s->window = buffers->window;
-	s->window_size = (uint32_t)buffers->sectors * SECTOR_SIZE;
+	s->shared = config->shared != NULL;
+	s->window = s->shared ? config->shared : buffers->window;
+	s->window_size = (uint32_t)(s->shared ? config->shared_sectors : buffers->sectors) * SECTOR_SIZE;
 	s->slot_info = buffers->slot_info;
 	s->qoa = (qoa_feed_t) {
 		.feed = &s->feed,
@@ -607,9 +839,17 @@ _playable(const sound_t *s, const codec_stream_file_t *file, const codec_stream_
 		return CODEC_STREAM_ERROR_ARGUMENT;
 	}
 	// The drive is the background reads' while one is queued (cd-block/read.h, #682), and a video's while it plays
-	// (video_play.h): refused, not cut.
-	if (cd_read_busy() || __drive_busy(&_stream)) {
+	// (video_play.h): refused, not cut. A sound with a buffer of its own shares it with the reads (#1224); the two ways
+	// of reading don't go together, so the other sound has to be of the same one.
+	if ((!s->shared && cd_read_busy()) || __drive_busy(&_stream)) {
 		return CODEC_STREAM_ERROR_BUSY;
+	}
+	for (uint32_t i = 0; i < CODEC_STREAM_SOUNDS; i++) {
+		const sound_t * const other = &_sounds[i];
+
+		if (other != s && _active(other) && other->shared != s->shared) {
+			return CODEC_STREAM_ERROR_BUSY;
+		}
 	}
 	return CODEC_STREAM_OK;
 }
@@ -628,7 +868,9 @@ _sequence_begin(sound_t *s, const codec_stream_file_t *file, const codec_stream_
 	s->loop_skip = play->loop ? play->loop_start % CODEC_QOA_FRAME_SAMPLES : 0;
 
 	(void)memset(&s->stats, 0, sizeof(s->stats));
-	(void)memset(s->slot_info, 0, (s->window_size / SECTOR_SIZE) * sizeof(s->slot_info[0]));
+	if (!s->shared) {
+		(void)memset(s->slot_info, 0, (s->window_size / SECTOR_SIZE) * sizeof(s->slot_info[0]));
+	}
 	s->stats.samples_ahead_min = UINT32_MAX;
 	s->stats.sectors_ahead_min = UINT32_MAX;
 	(void)memset(&s->decoder, 0, sizeof(s->decoder));
@@ -640,6 +882,31 @@ _sequence_begin(sound_t *s, const codec_stream_file_t *file, const codec_stream_
 	const uint32_t offset = _frame_offset(&file->info, s->decoder.frame);
 
 	_window_begin(s, offset);
+	if (s->shared) {
+		// The mark leaves a frame at least, which lies in so many sectors however it falls, and less than the buffer.
+		const uint32_t sectors = s->window_size / SECTOR_SIZE;
+		const uint32_t frame = CODEC_QOA_FRAME_SIZE(file->info.channels) / SECTOR_SIZE + 2;
+		uint32_t mark = s->config.shared_mark;
+
+		if (mark == 0) {
+			const uint32_t second = (uint32_t)(((uint64_t)CODEC_QOA_FRAME_SIZE(file->info.channels) * file->info.rate) /
+			    CODEC_QOA_FRAME_SAMPLES);
+
+			mark = (uint32_t)(((uint64_t)second * MARK_MS / 1000) / SECTOR_SIZE) + 1;
+			mark = (mark < sectors / 2) ? mark : sectors / 2;
+		}
+		mark = (mark > frame) ? mark : frame;
+		mark = (mark < sectors - 1) ? mark : sectors - 1;
+
+		(void)memset(&s->reads, 0, sizeof(s->reads));
+		(void)memset(&s->drive.stats, 0, sizeof(s->drive.stats));
+		s->reads.mark = mark;
+		s->reads.next = offset / SECTOR_SIZE;
+		s->reads.filling = true;
+		_shared_hooks();
+		_refill(s);
+		return;
+	}
 	(void)__drive_client_set(&_stream, (uint32_t)(s - _sounds), &s->drive);
 	s->drive.owner = s;
 	s->drive.partition = s->partition;
@@ -721,9 +988,14 @@ codec_stream_sound_change(uint32_t sound, const codec_stream_file_t *file, const
 	}
 
 	// As codec_stream_sound_stop(), but the feed: a piece decoded and not written yet is left out.
-	__drive_client_hold(&s->drive);
-	__qoa_feed_wait(&s->qoa);
-	__drive_client_stop(&s->drive);
+	if (s->shared) {
+		__qoa_feed_wait(&s->qoa);
+		_reads_stop(s);
+	} else {
+		__drive_client_hold(&s->drive);
+		__qoa_feed_wait(&s->qoa);
+		__drive_client_stop(&s->drive);
+	}
 	_sequence_begin(s, file, play);
 	return CODEC_STREAM_OK;
 }
@@ -752,14 +1024,21 @@ codec_stream_sound_stop(uint32_t sound)
 	}
 
 	// A sector on its way ends first, and nothing more is asked for this sound.
-	__drive_client_hold(&s->drive);
+	if (!s->shared) {
+		__drive_client_hold(&s->drive);
+	}
 	__qoa_feed_wait(&s->qoa);
 	// As in codec_stream_sound_play().
 	while (scsp_sound_feed_stop(&s->feed) == SCSP_SOUND_ERROR_QUEUE_FULL) {
 		scsp_sound_sync();
 	}
-	__drive_client_stop(&s->drive);
 	s->state = CODEC_STREAM_STOPPED;
+	if (s->shared) {
+		_reads_stop(s);
+		_shared_hooks();
+	} else {
+		__drive_client_stop(&s->drive);
+	}
 }
 
 int32_t
@@ -823,7 +1102,7 @@ codec_stream_update(void)
 	for (uint32_t i = 0; i < CODEC_STREAM_SOUNDS; i++) {
 		sound_t * const s = &_sounds[i];
 
-		if (_active(s)) {
+		if (_active(s) && !s->shared) {
 			__drive_client_tick(&s->drive);
 		}
 	}
@@ -921,7 +1200,7 @@ codec_stream_sound_stats_get(uint32_t sound, codec_stream_stats_t *stats)
 	const drive_stats_t * const drive = &s->drive.stats;
 
 	*stats = s->stats;
-	stats->sectors = drive->sectors;
+	stats->sectors = s->shared ? s->stats.sectors : drive->sectors;
 	stats->resumed = drive->resumed;
 	stats->read_again += drive->read_again;
 	stats->again_fewer = drive->again_fewer;
@@ -939,7 +1218,7 @@ codec_stream_sound_stats_get(uint32_t sound, codec_stream_stats_t *stats)
 	stats->underruns = s->feed.underruns;
 	stats->silent_blocks = s->feed.silent_blocks;
 	stats->samples_ahead = (s->state == CODEC_STREAM_PLAYING) ? scsp_sound_feed_ahead_get(&s->feed) : 0;
-	stats->sectors_ahead = s->drive.reads.buffered;
+	stats->sectors_ahead = !s->shared ? s->drive.reads.buffered : (_active(s) ? _sectors_ahead(s) : 0);
 }
 
 const scsp_sound_feed_t *

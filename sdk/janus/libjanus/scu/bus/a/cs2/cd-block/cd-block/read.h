@@ -2,9 +2,11 @@
  *    Name:         read.h
  *    Description:  Files read from the CD in the background while the game runs (#682): one call starts a read and
  *                  returns at once, and the frame never waits for the drive.
- *    Version:      0.8.0
+ *    Version:      0.9.0
  *    Created:      10-12-2026
- *    Modified:     29-12-2026 (0.8.0: a range past the disc's lead-out refused, CD_READ_ERROR_RANGE, #1179);
+ *    Modified:     29-12-2026 (0.9.0: the reads and a streamed sound go on together where the sound asks for it
+ *                  (codec/stream.h's shared), #1224);
+ *                  29-12-2026 (0.8.0: a range past the disc's lead-out refused, CD_READ_ERROR_RANGE, #1179);
  *                  28-12-2026 (0.7.0: the VDP2's and the VDP1's memory as a read's buffer; the frame buffer refused,
  *                  #1120);
  *                  24-12-2026 (0.6.1: a whole tick runs at copy_level, #996);
@@ -191,8 +193,23 @@ __BEGIN_DECLS
 // then asks the drive again and again, with no error.
 //
 // The drive is one:
-//  - While a sound plays from the disc (codec/stream.h), cd_read_start() refuses (CD_READ_ERROR_STREAM), and while a
-//    read is queued codec_stream_play() refuses (CODEC_STREAM_ERROR_BUSY): neither cuts the other in silence.
+//  - While a sound plays from the disc (codec/stream.h) with no buffer of the program's for it, cd_read_start() refuses
+//    (CD_READ_ERROR_STREAM), and while a read is queued codec_stream_play() refuses (CODEC_STREAM_ERROR_BUSY): neither
+//    cuts the other in silence.
+//  - A sound given a buffer to read ahead into (codec_stream_config_t's shared) reads it with these reads, and both go
+//    on (#1224). Its reads are of a priority above every other: when what it has ahead comes down to its mark it asks
+//    for what fills its buffer, and goes first; the rest of the time the drive is the program's. So there is one queue,
+//    and what follows holds for it:
+//     - cd_read_update() once a frame and, for a program whose frame has some idle, cd_read_idle(): the sound's sectors
+//       are taken in the same window as the others and count in sectors_per_update.
+//     - cd_read_busy() is true while the sound reads, and cd_read_config_set() is refused then: configure before the
+//       sound plays.
+//     - cd_read_stats_get()'s figures have the sound's reads in them. held is the longest the sound waited for a read
+//       of the program's under way, and behind the longest one of the program's waited for the drive after others went
+//       before it, the sound's among them.
+//     - A blocking read (cd_block_sectors_read() and what goes through it) is a read of the queue too, before the
+//       program's, and the sound goes on while it is waited for, as while cd_read_wait() waits.
+//     - What the rest of the CD block must not do while a read is queued, it must not do while such a sound plays.
 //  - cd_block_sector_read(), cd_block_sectors_read() and what goes through them (fopen's reads, fs_load(), cdfs) wait
 //    for the sector being taken, stop the drive, read as they always have, and give the drive back, which reads again
 //    what was left of the range (cd_block_read_hook_set()). They wait for the drive, as they always did, and the
@@ -526,6 +543,13 @@ cd_read_state_t cd_read_wait(cd_read_t *read, uint32_t fields);
 /// free(course);
 /// @endcode
 void cd_read_release(cd_read_t *read);
+
+/* libcodec's own (#1224): the priorities of a shared sound's reads and of the blocking reads made while one plays; and
+ * what is called, over and over, while the program waits for a read, or NULL. While one is set the blocking reads go by
+ * the queue. */
+#define __CD_READ_PRIORITY_STREAM		INT8_MAX
+#define __CD_READ_PRIORITY_BLOCKING		(INT8_MAX - 1)
+void __cd_read_keeper_set(void (*keeper)(void));
 
 /// @brief Once each frame, at its start (the top of the game's loop): the window closes, the frame's length is
 /// measured, and each read that has ended since the last call is told, its done called in the order they ended. It

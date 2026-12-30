@@ -3,9 +3,10 @@
  *    Description:  libcodec's own, not installed: a file's sectors read ahead from the disc while the program runs, for
  *                  what plays from it (stream.c, video_play.c, film.c). The CD block's partition, the drive's ranges,
  *                  the update's posted commands, the other reads meanwhile, and the sound driver's one init hook.
- *    Version:      0.2.1
+ *    Version:      0.3.0
  *    Created:      22-12-2026 (taken out of stream.c, which had it since #17, #487 and #951)
- *    Modified:     24-12-2026 (0.2.1: what film.c's ahead() shares with video_play.c's, #1024);
+ *    Modified:     29-12-2026 (0.3.0: __drive_shared_set(), #1224);
+ *                  24-12-2026 (0.2.1: what film.c's ahead() shares with video_play.c's, #1024);
  *                  24-12-2026 (0.2.0: what a client has ahead, in time, for another read's trips, #1022); 22-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -117,8 +118,11 @@ typedef struct drive_owner {
 // Takes the drive for owner, with client at index. False when another owner has a client active: nothing changes.
 bool __drive_client_set(const drive_owner_t *owner, uint32_t index, drive_client_t *client);
 
-// Whether another owner than this one has a client active.
+// Whether another owner than this one has a client active, or plays by cd-block/read.h's reads.
 bool __drive_busy(const drive_owner_t *owner);
+
+// owner plays by cd-block/read.h's reads, with no client here (#1224), and no other may take the drive; NULL, no more.
+void __drive_shared_set(const drive_owner_t *owner);
 
 // The client's sequence begins at first, a sector of its file, with nothing in the CD block: the drive is asked for it,
 // and the program's other reads go through the drive from now on. The client is active.

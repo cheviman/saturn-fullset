@@ -2,9 +2,10 @@
 # Description:  The streamed sound test's discs (#17): one program built once for each thing it does (AST_DISC,
 #               audio_stream_test.h). sdk/tests/audio_stream.py writes the files they play and read, configures this
 #               project, runs the discs and checks the record, sound RAM and the sound.
-# Version:      0.1.9
+# Version:      0.2.0
 # Created:      30-11-2026
-# Modified:     27-12-2026 (0.1.9: AST_QOA_FEED, #1078)
+# Modified:     29-12-2026 (0.2.0: AST_SHARED, AST_SHARED_LOW and the disc alone, #1224)
+#               27-12-2026 (0.1.9: AST_QOA_FEED, #1078)
 #               26-12-2026 (0.1.8: AST_DMA, #1070)
 #               25-12-2026 (0.1.7: the disc start, #1046)
 #               24-12-2026 (0.1.5: AST_SIZED, #1026; 0.1.6: the disc change, #1029)
@@ -30,6 +31,8 @@
 #   	[-DAST_SIZED=1: each sound's buffers sized for what it plays, #1026]
 #   	[-DAST_DMA=1: the samples to sound RAM by the SCU's DMA, #1070]
 #   	[-DAST_PACED=1: an update takes one sector and a job decodes one update's share, #1122]
+#   	[-DAST_SHARED=1: each sound has a buffer and shares the drive with background reads, #1224]
+#   	[-DAST_SHARED_LOW=1: a control's, #1224, the sound's reads with no priority over the program's]
 
 cmake_minimum_required(VERSION 3.21)
 project(audio_stream LANGUAGES C CXX ASM)
@@ -102,6 +105,11 @@ if(AST_DRIVER)
 	add_dependencies(janus_sound_driver janus_stage)
 endif()
 
+if(AST_SHARED_LOW)
+	# A control's libcodec (#1224): the sound's reads below the program's.
+	target_compile_definitions(janus_codec PRIVATE CODEC_STREAM_SHARED_PRIORITY=CD_READ_PRIORITY_LOW)
+endif()
+
 foreach(_disc IN LISTS AST_DISCS)
 	set(_files "${AST_FILES}/LONG.QOA" "${AST_FILES}/VOICE.QOA" "${AST_FILES}/BROKEN.QOA")
 	set(_packed "")
@@ -111,10 +119,14 @@ foreach(_disc IN LISTS AST_DISCS)
 	if(_disc STREQUAL "change" OR _disc STREQUAL "start")
 		list(APPEND _files "${AST_FILES}/SECOND.QOA")
 	endif()
+	if(AST_SHARED OR _disc STREQUAL "alone")
+		list(APPEND _files "${AST_FILES}/DATA.BIN")
+	endif()
 	if(_disc STREQUAL "reads" OR _disc STREQUAL "two")
 		list(APPEND _files "${AST_FILES}/DATA.BIN")
 		set(_packed COMPRESSED "${AST_FILES}/PACK.BIN")
 	endif()
+	list(REMOVE_DUPLICATES _files)
 	saturn_add_disc(audio_stream_${_disc}
 		SOURCES main.c
 		LIBRARIES codec
@@ -129,6 +141,9 @@ foreach(_disc IN LISTS AST_DISCS)
 	endif()
 	if(DEFINED AST_DMA)
 		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_DMA=${AST_DMA})
+	endif()
+	if(DEFINED AST_SHARED)
+		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_SHARED=${AST_SHARED})
 	endif()
 	if(DEFINED AST_PACED)
 		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_PACED=${AST_PACED})
