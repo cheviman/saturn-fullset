@@ -177,26 +177,26 @@ typedef struct cd_store {
 		uint8_t *base; ///< Its start.
 		uint32_t first; ///< Its first place.
 		uint32_t count; ///< Its places.
-	} memories[CD_STORE_MEMORIES_MAX];
+	} memories[CD_STORE_MEMORIES_MAX]; ///< Each memory.
 	uint32_t memory_count; ///< The memories added.
 	/// The files and the place of each of their chunks.
 	struct {
 		fad_t fad; ///< The first sector.
 		uint32_t chunks; ///< How many chunks; 0 for an empty slot.
 		uint16_t *map; ///< The program's: each chunk's place, or none, or wanted.
-	} files[CD_STORE_FILES_MAX];
+	} files[CD_STORE_FILES_MAX]; ///< Each file.
 	/// The reads and the places they fill, one after another.
 	struct {
 		cd_read_t read; ///< Janus's read.
 		uint32_t place; ///< The first place.
 		uint32_t count; ///< How many.
 		bool on; ///< It is under way or not looked at yet.
-	} reads[CD_STORE_READS];
+	} reads[CD_STORE_READS]; ///< Each read.
 	/// The chunks asked for and absent since the last cd_store_update().
 	struct {
 		uint16_t chunk; ///< The chunk.
 		uint8_t file; ///< Its file.
-	} wants[CD_STORE_WANTS_MAX];
+	} wants[CD_STORE_WANTS_MAX]; ///< Each chunk.
 	uint32_t want_count; ///< How many.
 	uint32_t picture; ///< The current picture's number.
 	uint32_t empty_from; ///< No place before this one is empty.

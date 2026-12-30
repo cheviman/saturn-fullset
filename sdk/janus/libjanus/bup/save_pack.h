@@ -70,27 +70,27 @@ typedef struct save_pack_work {
 
 /// @brief A pack or an unpack under way. The program only holds it; every field is the packer's.
 typedef struct save_pack {
-	save_pack_work_t *work;
-	uint8_t *bytes;
+	save_pack_work_t *work; ///< The program's work memory.
+	uint8_t *bytes; ///< The packed bytes.
 	// The coder's bytes there is room for when packing, or there are when unpacking, and the next one
-	size_t room;
-	size_t at;
+	size_t room; ///< How many bytes there is room for.
+	size_t at; ///< The next byte.
 	// The coder's range; its code when unpacking; its low end and the carry over it when packing
-	uint32_t range;
-	uint32_t code;
-	uint32_t low;
-	uint32_t carry;
+	uint32_t range; ///< The range.
+	uint32_t code; ///< The code, when unpacking.
+	uint32_t low; ///< The low end, when packing.
+	uint32_t carry; ///< The carry over it.
 	// The bytes of FFH held back until a carry can no longer reach them, and the byte before them
-	uint32_t held;
-	uint8_t first_held;
-	bool started;
+	uint32_t held; ///< How many are held back.
+	uint8_t first_held; ///< The byte before them.
+	bool started; ///< There is a byte before them.
 	// No room (packing), or too few bytes to hold a check (unpacking)
-	bool failed;
-	uint32_t check;
-	uint8_t size_count;
-	uint16_t sizes[SAVE_PACK_SIZES];
-	uint16_t places[SAVE_PACK_SIZES];
-	uint16_t place_next;
+	bool failed; ///< The pack or the unpack can't go on.
+	uint32_t check; ///< The records' check so far.
+	uint8_t size_count; ///< The sizes seen.
+	uint16_t sizes[SAVE_PACK_SIZES]; ///< Each size.
+	uint16_t places[SAVE_PACK_SIZES]; ///< Where each size's last record is.
+	uint16_t place_next; ///< Where the next size goes.
 } save_pack_t;
 
 /// @brief Starts a pack into `out`, which has room for `room` bytes; nothing is ever written past them.

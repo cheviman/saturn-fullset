@@ -178,7 +178,7 @@ extern "C" {
 
 /// @brief What codec_stream_config_t's shared_sectors may be: a power of two from the smallest to the largest.
 #define CODEC_STREAM_SHARED_SECTORS_MIN	8
-#define CODEC_STREAM_SHARED_SECTORS_MAX	256
+#define CODEC_STREAM_SHARED_SECTORS_MAX	256 ///< The largest.
 /// @brief The bytes of a shared sound's buffer (codec_stream_config_t's shared): its sectors and a frame of its channels
 /// after them. Aligned on 16 bytes, a cache line.
 #define CODEC_STREAM_SHARED_SIZE(sectors, channels) \
@@ -465,7 +465,7 @@ typedef struct codec_stream_stats {
 	/// While a blocking read is waited for, the calls come one after another, so refill_wait_max counts many more of
 	/// them than there were frames.
 	uint32_t refills;
-	uint32_t refill_wait_max;
+	uint32_t refill_wait_max; ///< The most calls in a row with nothing new of a read.
 } codec_stream_stats_t;
 
 /// @brief Takes the feed's sound RAM and sets how sounds play: what plays is stopped. Call it after each
