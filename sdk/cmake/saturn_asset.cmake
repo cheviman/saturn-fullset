@@ -4,9 +4,11 @@
 #               saturn_asset_file(): the same conversion as a file for a Saturn program's disc (#913);
 #               saturn_add_model_cost(): a disc that measures a model (#1048);
 #               saturn_add_button_art(): the Saturn's buttons as pictures (#1191)
-# Version:      0.18.0
+# Version:      0.18.1
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     29-12-2026 (0.18.0: each call that makes a header notes it on the program, for its overlays, #1217);
+# Modified:     30-12-2026 (0.18.1: the buttons' and the model cost's folders in a project that adds the SDK as a
+#               subdirectory, #1191);
+#               29-12-2026 (0.18.0: each call that makes a header notes it on the program, for its overlays, #1217);
 #               29-12-2026 (0.17.0: the options of FORMAT bones, its depfile, and the words of other formats
 #               refused by name, #1196);
 #               29-12-2026 (0.16.0: the Saturn's buttons, saturn_add_button_art, #1191);
@@ -609,8 +611,8 @@ endfunction()
 
 # A disc that measures a model (#1048, #1050); saturn.cmake's header says how it is used. Its program is beside cmake/ in the
 # repository and in an installed Janus.
-set(SATURN_COST_DIR "${CMAKE_CURRENT_LIST_DIR}/../cost")
 function(saturn_add_model_cost name source)
+	set(SATURN_COST_DIR "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../cost")
 	if(NOT "VIEW" IN_LIST ARGN OR "NAME" IN_LIST ARGN OR "FORMAT" IN_LIST ARGN)
 		message(FATAL_ERROR "saturn_add_model_cost(${name}): it takes VIEW <file> and saturn_add_asset's words for a mesh, "
 			"but NAME and FORMAT")
@@ -624,8 +626,11 @@ endfunction()
 
 # The Saturn's buttons as art (#1191); saturn.cmake's header says how it is used. The sheets and button_art.h are beside
 # cmake/ in the repository and in an installed Janus.
+# The function takes the folder by itself too: a project that brings the SDK in with add_subdirectory() doesn't see this
+# file's variable.
 set(SATURN_BUTTON_ART_DIR "${CMAKE_CURRENT_LIST_DIR}/../art/buttons")
 function(saturn_add_button_art name)
+	set(SATURN_BUTTON_ART_DIR "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../art/buttons")
 	cmake_parse_arguments(PARSE_ARGV 1 arg "PAD" "SIZE" "STYLES")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_button_art(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
