@@ -18818,6 +18818,8 @@ b5ec28f54 against 88c984285, both on saturn-chevoz f3ef7547, on Windows, with th
 
 - **A cut textured face is drawn first as a quad with two opposite sides on the face's** (#1227, #1230), the fan's when it
   is one. The VDP1 takes no texture coordinates, so the other direction is still approximate.
+  A face cut by one plane pays for the choice: up to 1,500 cycles more on the emulator (9,122 for 7,609, the near plane past B);
+  one cut by both pays nothing more. Not measured on the console.
 - **The overlays' build id is not ld's hash** (#1228): ld hashes the debug information, which holds the tree's paths.
   `saturn_build_id.cmake` rewrites the note after the link. Mapping the paths out of the debug information instead was not
   chosen: a debugger looks for the sources there.
