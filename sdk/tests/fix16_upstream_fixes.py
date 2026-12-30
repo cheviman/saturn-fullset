@@ -3,9 +3,10 @@ Name:         fix16_upstream_fixes.py
 Description:  The four gamemath fixes Janus took from libyaul (#496) on the native emulator: builds
               sdk/tests/fix16_upstream_fixes from a reference build of the sdk, runs the disc with --sci-out and
               checks what fix16_overflow_add/_sub, fix16_lerp8, fix16_high_mul and fix16_atan2 gave on each case.
-Version:      0.2.2
+Version:      0.2.3
 Created:      08-12-2026
-Modified:     16-12-2026 (0.2.2: frames counted from power on with the console drive's boot, #832),
+Modified:     30-12-2026 (0.2.3: fix16_lerp8 cuts once, #1239),
+              16-12-2026 (0.2.2: frames counted from power on with the console drive's boot, #832),
               13-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622;
               0.2.1: the atan2 bound is #496's, the tight one is fix16_atan2.py's, #735)
 Author:       Sebastian Toyos
@@ -16,7 +17,9 @@ The references are external, each the function's contract worked out in Python:
   of the output pointer instead of the result's.
 - fix16_lerp8 (7f7712a4): a + (b - a) * t / 255, t / 255 the weight. Its bound: the weight in fix16 is within half a
   step of t / 255 (t * 257 + t / 128 against t * 65536 / 255), which moves the result by up to |b - a| / 131072, and
-  each of its two fix16_mul drops up to a step: |error| <= |b - a| / 131072 + 2. libyaul's weight was 0 or 1.0.
+  cutting the result drops under a step more. The bound kept, |b - a| / 131072 + 2, is the one of #496, when each of
+  two fix16_mul cut on its own (#1239), so that this control keeps its count; host/math.c checks the exact value.
+  libyaul's weight was 0 or 1.0.
 - fix16_high_mul (6f49abf9): the high 32 bits of the 64-bit product, exactly. libyaul returned them through an
   int16_t.
 - fix16_atan2 (a86fc8d7): math.atan2 in angle_t units (65536 a turn), within the bound of the approximation #496

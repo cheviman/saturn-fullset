@@ -28,6 +28,8 @@
 
 #include <gamemath/fix16.h>
 
+#include "fix16_products-internal.h"
+
 bool
 fix16_overflow_add(fix16_t a, fix16_t b, fix16_t *sum)
 {
@@ -77,7 +79,10 @@ fix16_div(fix16_t dividend, fix16_t divisor)
 fix16_t
 fix16_lerp(fix16_t a, fix16_t b, fix16_t t)
 {
-    return (fix16_mul(a, (FIX16(1.0) - t)) + fix16_mul(b, t));
+    /* The two 64-bit products added and cut once (#1239): each cut on its own lost up to a step, so a lerp
+     * from a to a wasn't a. The weights add up to 1.0, so from t = 0 to 1.0 the sum lies from a x 1.0 to
+     * b x 1.0, and it fits where b - a doesn't. Two dmuls.l, no mac.l: nothing for the S bit to change */
+    return __fix16_products_sum(a, (FIX16(1.0) - t), b, t);
 }
 
 fix16_t
@@ -87,5 +92,6 @@ fix16_lerp8(fix16_t a, fix16_t b, const uint8_t t)
      * it down, and the one added from t = 128 on rounds it to nearest */
     const fix16_t fixed_t = (t << 8) + t + (t >> 7);
 
-    return (fix16_mul(a, (FIX16(1.0) - fixed_t)) + fix16_mul(b, fixed_t));
+    /* Cut once, as fix16_lerp */
+    return __fix16_products_sum(a, (FIX16(1.0) - fixed_t), b, fixed_t);
 }

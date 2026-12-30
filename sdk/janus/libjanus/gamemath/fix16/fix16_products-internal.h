@@ -1,10 +1,10 @@
 /**
  *    Name:         fix16_products-internal.h
  *    Description:  The exact sum of two fix16 products, floored once (#927): what a matrix product's element is when
- *                  its third product is by 0. Private to gamemath: not installed.
- *    Version:      0.1.0
+ *                  its third product is by 0, and a lerp (#1239). Private to gamemath: not installed.
+ *    Version:      0.1.1
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     30-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Plain C, and fix16_t the includer's: files that build on the PC as they are use it (sdk/host), so nothing of the
