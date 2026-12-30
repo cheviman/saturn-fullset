@@ -103,6 +103,15 @@ changed; the whole list, README's check plus every round's own tests, takes abou
   check the rounds asked for. Linux runs the build, the hashes and the self-building checks of what was touched.
   That is what "pass the tests on every change" (THREE PLATFORMS) means for a work session. What passes is pushed
   and its issues closed; what fails goes back to its issue.
+- **What nothing touched isn't run** (30-12-2026, Sebas: "lo que no se tocó que no se pruebe"). A check runs when its script, its
+  project, the host tool it runs or a library file its programs link changed since the last round tested, by comparing what was
+  built and the linker's maps; what can't be told runs, and the report lists what was left out and why. The emulator's checks
+  run on Windows: Linux and macOS build, compare every program with Windows's byte for byte, and run the PC side and a few
+  checks on their own emulator. A program that isn't the same there runs there.
+- **It ends with a review of its own effectiveness** (30-12-2026, Sebas): what each part cost, what it found, what ran for nothing,
+  and what the next one does better, applied before the round is closed.
+- **A failure whose cause is known is mended**, by its own session or issue at once; it isn't carried from round to round as
+  "known". Until it is mended, the test compares it with its written result, so that another failure in the same check shows.
 - **The whole list is not run by default.** It runs when Sebas asks for it, and it never holds up a push.
 - **A run that takes over an hour is announced with its estimate** before it is launched.
 - **What makes the whole list shorter is tracked in three issues:** #612 (threads), #621 (stop a run on the
