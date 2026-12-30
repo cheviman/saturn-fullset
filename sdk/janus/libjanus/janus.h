@@ -37,6 +37,7 @@
 /* CS2 */
 #include <cd-block.h>
 #include <cd-block/read.h>
+#include <cd-block/store.h>
 #include <saroo.h>
 
 #include <vdp.h>
