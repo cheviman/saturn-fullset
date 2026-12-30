@@ -11,11 +11,11 @@
 #               overlays of C or C++ and assembly (#1167). And libjanus's gamemath in the overlays (#1172): a disc that
 #               draws with it there, its reference, one whose resident code needs it too, and one with two overlays that do. And the
 # slave's cache purged by the load (#1201), and its control. And an overlay that includes the headers of its program's
-# assets (#1217). And overlays that define what runs before a load, which must not link (#1218),
+# assets (#1217), and headers of the project's own (#1232). And overlays that define what runs before a load, which must not link (#1218),
 # or C++'s operator new or delete (#1219).
-# Version:      0.11.0
+# Version:      0.12.0
 # Created:      21-12-2026
-# Modified:     29-12-2026 (0.11.0: C++'s operator new and delete, #1219); 29-12-2026 (0.10.0: what an overlay can't define, #1218); 29-12-2026 (0.9.0: the headers of the program's assets, #1217); 29-12-2026 (0.8.0: the slave's purge, #1201); 29-12-2026 (0.7.0: gamemath in the overlays, #1172); 29-12-2026 (0.6.0: C or C++ and assembly, #1167); 29-12-2026 (0.5.0: a library in the overlays, #1155); 28-12-2026 (0.4.0: several regions, #1119); 26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
+# Modified:     30-12-2026 (0.12.0: the project's own headers, #1232); 29-12-2026 (0.11.0: C++'s operator new and delete, #1219); 29-12-2026 (0.10.0: what an overlay can't define, #1218); 29-12-2026 (0.9.0: the headers of the program's assets, #1217); 29-12-2026 (0.8.0: the slave's purge, #1201); 29-12-2026 (0.7.0: gamemath in the overlays, #1172); 29-12-2026 (0.6.0: C or C++ and assembly, #1167); 29-12-2026 (0.5.0: a library in the overlays, #1155); 28-12-2026 (0.4.0: several regions, #1119); 26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is (tests/lwram_sections is the same): SATURN_SDK is the repository's sdk/ folder.
@@ -235,9 +235,32 @@ foreach(_file IN ITEMS "assets_rock.obj:rock.obj" "assets_rock.obj:rockfile.obj"
 	endif()
 endforeach()
 saturn_add_overlay(overlay_assets ASSETS SOURCES assets_ovl.c)
+# And headers of the project's own (#1232), each a number of <name>.txt that own_header.cmake writes: own_before's
+# command and listing before saturn_add_disc; own_after's both after it; own_twice listed, and made too by a target of
+# the project's that the program waits for, which mustn't run its command a second time; own_folder's in another folder,
+# which only add_dependencies() says.
+foreach(_name IN ITEMS own_before:11 own_after:12 own_twice:13 own_folder:14)
+	string(REPLACE ":" ";" _name "${_name}")
+	list(GET _name 1 _number)
+	list(GET _name 0 _name)
+	if(NOT EXISTS "${_assets}/${_name}.txt")
+		file(WRITE "${_assets}/${_name}.txt" "${_number}\n")
+	endif()
+endforeach()
+set(_own "${CMAKE_CURRENT_BINARY_DIR}/own_headers")
+set(_own_script "${CMAKE_CURRENT_SOURCE_DIR}/own_header.cmake")
+function(overlay_own_header name)
+	add_custom_command(OUTPUT "${_own}/${name}.h"
+		COMMAND "${CMAKE_COMMAND}" "-DIN=${_assets}/${name}.txt" "-DOUT=${_own}/${name}.h" "-DNAME=${name}"
+			-P "${_own_script}"
+		DEPENDS "${_assets}/${name}.txt" "${_own_script}"
+		VERBATIM)
+endfunction()
+overlay_own_header(own_before)
+overlay_own_header(own_twice)
 saturn_asset_file(_rockfile "${_assets}/rockfile.obj" FORMAT mesh NAME ROCK.BIN SYMBOL rockfile)
 saturn_add_disc(overlay_assets
-	SOURCES assets_main.c
+	SOURCES assets_main.c "${_own}/own_before.h" "${_own}/own_twice.h"
 	LIBRARIES mic3d
 	FILES "${_rockfile}"
 	OVERLAY_REGION HIGH 0x1000
@@ -246,6 +269,12 @@ saturn_add_asset(overlay_assets "${_assets}/rock.obj" FORMAT mesh)
 saturn_add_asset(overlay_assets "${_assets}/coin.wav" FORMAT qoa)
 saturn_add_button_art(overlay_assets STYLES fill)
 saturn_add_dsp_program(overlay_assets "${_assets}/add.dsp")
+target_sources(overlay_assets PRIVATE "${_own}/own_after.h")
+overlay_own_header(own_after)
+add_custom_target(overlay_own_twice DEPENDS "${_own}/own_twice.h")
+add_subdirectory(own)
+add_dependencies(overlay_assets overlay_own_twice overlay_own_folder)
+target_include_directories(overlay_assets PRIVATE "${_own}")
 
 # An overlay that defines what runs before it is loaded (#1218) must not link, each name in a program of its own; in an
 # overlay of C and assembly, and in one with a library, too. Their control, overlay_start_ok, has the names as its own

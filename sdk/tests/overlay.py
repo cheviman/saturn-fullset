@@ -9,10 +9,10 @@ Description:  Code overlays (#905): a disc whose resident code loads three overl
               each with its own copy of what C++ shares (#1058). And a program with several regions, whose loads in one
               leave the others' overlays as they were (#1119). And overlays with a library of their own, the program with it too
               (#1155). And overlays of C or C++ and assembly (#1167). And overlays with libjanus's gamemath of their own (#1172). And the slave's cache purged by the load
-              (#1201). And an overlay that includes the headers of its program's assets (#1217). And overlays that define what runs before a load (#1218), or C++'s operator new or delete (#1219).
-Version:      0.12.0
+              (#1201). And an overlay that includes the headers of its program's assets (#1217), and of the project's own (#1232). And overlays that define what runs before a load (#1218), or C++'s operator new or delete (#1219).
+Version:      0.13.0
 Created:      21-12-2026
-Modified:     29-12-2026 (0.12.0: C++'s operator new and delete, #1219); 29-12-2026 (0.11.0: what an overlay can't define, #1218); 29-12-2026 (0.10.0: the headers of the program's assets, #1217); 29-12-2026 (0.9.0: the slave's cache purged by the load, #1201); 29-12-2026 (0.8.0: gamemath in the overlays, #1172); 29-12-2026 (0.7.0: overlays of C or C++ and assembly, #1167); 29-12-2026 (0.6.0: libraries in the overlays, #1155); 28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
+Modified:     30-12-2026 (0.13.0: the project's own headers, #1232); 29-12-2026 (0.12.0: C++'s operator new and delete, #1219); 29-12-2026 (0.11.0: what an overlay can't define, #1218); 29-12-2026 (0.10.0: the headers of the program's assets, #1217); 29-12-2026 (0.9.0: the slave's cache purged by the load, #1201); 29-12-2026 (0.8.0: gamemath in the overlays, #1172); 29-12-2026 (0.7.0: overlays of C or C++ and assembly, #1167); 29-12-2026 (0.6.0: libraries in the overlays, #1155); 28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
 Author:       Sebastian Toyos
 
 Why (#905): an overlay is linked at the region with the program, in one link, and written as a file of its own with a
@@ -68,7 +68,10 @@ overlay_load() checks before it calls the overlay loaded. sdk/tests/overlay buil
 - overlay_assets (#1217): an overlay that includes the headers of saturn_add_asset's (C and QOA), saturn_add_button_art's,
   saturn_add_dsp_program's and saturn_asset_file's assets. A clean build of it alone with 16 jobs must work, and after
   each asset is changed its file must hold the new numbers. The control is saturn.cmake before #1217, whose overlay
-  compiles before the headers are there.
+  compiles before the headers are there. And four headers of the project's own add_custom_command (#1232): listed with
+  their command before saturn_add_disc, both after it, listed and made by a target of the project's too, and made in
+  another folder; each command must run once in the clean build, none in a second build, and once more when its input
+  changes. The control of these is saturn.cmake before #1232.
 - overlay_start_* (#1218): an overlay that defines user_init, user_early_init, main, sys_start, malloc or
   watch_progress must not link, the build naming the overlay, the program and the name; so must one of C and assembly
   whose assembly defines user_init, and one with a library. The control is overlay_start_ok, whose overlay has a static
@@ -210,8 +213,11 @@ CXX_NAMES = ("__Z15cxx_test_inline", "__Z17cxx_test_template", "_cxx_test_variab
 # assets_ovl.c's mark and the numbers after it, as the assets are before overlay.py changes them: the rock's points, the
 # sound's samples, the DSP program's commands, the disc's rock's points and the button's number.
 ASSETS_MARK = 0x41535354
-ASSETS_NAMES = ("rock points", "sound samples", "DSP words", "disc rock points", "button")
-ASSETS_BEFORE = {"rock points": 4, "sound samples": 9000, "DSP words": 4, "disc rock points": 4, "button": 0}
+# The project's own headers (#1232), each the number of its <name>.txt.
+OWN_HEADERS = ("own_before", "own_after", "own_twice", "own_folder")
+ASSETS_NAMES = ("rock points", "sound samples", "DSP words", "disc rock points", *OWN_HEADERS, "button")
+ASSETS_BEFORE = {"rock points": 4, "sound samples": 9000, "DSP words": 4, "disc rock points": 4,
+	"own_before": 11, "own_after": 12, "own_twice": 13, "own_folder": 14, "button": 0}
 # Jobs of the clean build: enough for the overlay's compile to start beside the assets' conversion (#1217).
 ASSETS_JOBS = 16
 # A COMDAT group whose name isn't weak, for saturn_overlay_cxx.cmake's control.
@@ -506,8 +512,8 @@ def assets_values(out):
 
 
 def check_assets(out, cmake):
-	"""#1217: the overlay's headers are its program's. A clean build of it alone, many jobs at once, and then each asset
-	changed: the overlay must be compiled again with the new numbers."""
+	"""#1217, #1232: the overlay's headers are its program's. A clean build of it alone, many jobs at once, a second one,
+	and then each asset and header changed: the overlay must be compiled again with the new numbers."""
 	build = [cmake, "--build", str(out), "--target", "overlay_assets_disc", "--parallel", str(ASSETS_JOBS)]
 	r = subprocess.run(build, capture_output=True, text=True)
 	if r.returncode:
@@ -519,7 +525,21 @@ def check_assets(out, cmake):
 		print(f"FAIL overlay_assets: ASSETS.OVL holds {before}, not {ASSETS_BEFORE}")
 		return False
 	print(f"PASS overlay_assets: a clean build with {ASSETS_JOBS} jobs compiles the overlay after its program's headers")
+	runs = lambda: [len((out / "own_headers" / f"{n}.h.runs").read_text().split()) for n in OWN_HEADERS]
+	if runs() != [1] * len(OWN_HEADERS):
+		print(f"FAIL overlay_assets: the clean build ran the project's header commands {runs()} times, not once each")
+		return False
+	image = out / "overlay_assets.overlays" / "ASSETS.OVL"
+	made = image.stat().st_mtime_ns
+	r = subprocess.run(build, capture_output=True, text=True)
+	if r.returncode or image.stat().st_mtime_ns != made or "Overlay ASSETS of" in r.stdout or runs() != [1] * len(OWN_HEADERS):
+		print("FAIL overlay_assets: a second build with nothing changed did something:")
+		print(buildlog.command_failure(build, r))
+		return False
+	print("PASS overlay_assets: each of the project's own headers is made once, and a second build does nothing")
 	source = out / "assets_src"
+	for name in OWN_HEADERS:
+		(source / f"{name}.txt").write_text(f"{ASSETS_BEFORE[name] + 100}\n")
 	# A point and a face more in each model, a shorter sound and one command more in the DSP's program.
 	for name in ("rock.obj", "rockfile.obj"):
 		(source / name).write_text((source / name).read_text() + "v 0 0 -20\nf 1 4 5\n")
@@ -539,6 +559,9 @@ def check_assets(out, cmake):
 	stale = [n for n in ASSETS_NAMES[:-1] if after is None or after[n] == before[n]]
 	if stale:
 		print(f"FAIL overlay_assets: the assets changed and ASSETS.OVL still has the old {', '.join(stale)}: {after}")
+		return False
+	if runs() != [2] * len(OWN_HEADERS):
+		print(f"FAIL overlay_assets: the headers' inputs changed and their commands have run {runs()} times, not twice")
 		return False
 	print("PASS overlay_assets: each asset changed compiles the overlay again: " +
 		", ".join(f"{n} {before[n]} to {after[n]}" for n in ASSETS_NAMES[:-1]))
