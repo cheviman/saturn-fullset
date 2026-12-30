@@ -2,9 +2,10 @@
  *    Name:         qoa_pool.h
  *    Description:  Sound effects kept in memory as QOA (#1096): decoded into a pool of sound RAM when they are played, the
  *                  beginning at once and the rest while the slot plays, and played with no decoding while they stay there.
- *    Version:      0.5.1
+ *    Version:      0.5.2
  *    Created:      27-12-2026
- *    Modified:     29-12-2026 (0.5.1: a sound of two channels that loses a slot gives up the other, #1194);
+ *    Modified:     29-12-2026 (0.5.2: config.slices may change between two updates, #1225);
+ *                  29-12-2026 (0.5.1: a sound of two channels that loses a slot gives up the other, #1194);
  *                  29-12-2026 (0.5.0: a play that takes the place of a slot's sound, codec_qoa_pool_replace(), #1175);
  *                  29-12-2026 (0.4.0: sounds kept as samples, copied and not decoded, #1169);
  *                  29-12-2026 (0.3.0: the sounds kept in 8 bits, half the sound RAM, #1160);
@@ -318,6 +319,11 @@ typedef struct codec_qoa_pool_config {
 	/** The sounds the table holds: with more in the pool, the ones that don't play make way. */
 	uint16_t sounds_max;
 	/// The slices (CODEC_QOA_SLICE_SAMPLES samples of a channel) an update decodes at most, 2 or more.
+	/// codec_qoa_pool_update() reads it at each call, so a program may write another one between two calls (#1225): more
+	/// for the sounds that have to start now, less in what is left of a long frame. 2 or more still, for a sound of two
+	/// channels takes two; and with a job, never more than work was sized for (CODEC_QOA_POOL_WORK_SIZE() of the first
+	/// value, CODEC_QOA_POOL_DEFINE()'s update_slices): the job's samples would be written past it. A sound that gets
+	/// less than it plays for long enough falls behind, silent until it is decoded.
 	uint16_t slices;
 	/** The memory of the job, or NULL when the master decodes in the call. */
 	codec_qoa_pool_work_t *work;
