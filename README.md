@@ -57,6 +57,8 @@ your own console.
    janus run --window
    ```
 
+   With our BIOS, leave `--window` out for now: [why](#a-bios-of-our-own).
+
 [Getting started](sdk/GETTING_STARTED.md) has each step for each system, and the console with a SAROO.
 
 ## What do you want to make?
@@ -100,8 +102,26 @@ real machine.
 | Project | What it is |
 |---|---|
 | [saturn-chevoz](https://github.com/cheviman/saturn-chevoz) | the emulator, on its own |
+| [saturn-bios](https://github.com/cheviman/saturn-bios) | an open boot ROM, in place of the console's BIOS: [below](#a-bios-of-our-own) |
 | [arcade-decomp](https://github.com/cheviman/arcade-decomp) | tools to turn arcade programs into readable C |
 | [console-decomp](https://github.com/cheviman/console-decomp) | the same for consoles: the Mega Drive |
+
+### A BIOS of our own
+
+**[saturn-bios](https://github.com/cheviman/saturn-bios)** is an open boot ROM for the Saturn, with none of Sega's code in it:
+with it, the emulator needs no BIOS dumped from a console. At power on six cubes fall on the water, and they are its menu:
+saves, controllers, a music player and settings, in six languages. It starts discs of every region, the ones Janus makes among them.
+
+| | |
+|---|---|
+| ![saturn-bios: the menu's cubes](docs/img/saturn-bios-menu.png) | ![saturn-bios: the music player](docs/img/saturn-bios-music.png) |
+
+It runs on chevoz, Ymir, Mednafen and Yabause, and hasn't run on a console yet. To use it, download
+[`saturn-bios.bin`](https://github.com/cheviman/saturn-bios/releases) and name it in `emulator.ini`.
+
+**With 0.1.0, not in the window yet:** the chevoz window of Janus 0.1.0 and of chevoz 0.1.0 takes only a BIOS dumped from a
+console, and says "Not a Saturn BIOS" of ours. `janus run` without `--window` takes it, and writes the frame it reached as a picture.
+The next chevoz takes it in the window too.
 
 ## In the works
 
@@ -115,6 +135,7 @@ real machine.
 - **Video from the disc** with its sound, in a codec of our own.
 - **A 3D model editor** that shows a model beside what the Saturn draws of it.
 - **Editors' files:** maps from Tiled and LDtk, sprites from Aseprite.
+- **Discs with none of Sega's start-up code**, which start on saturn-bios: `IP_CODE OWN` in `saturn_add_disc`.
 - **Japanese text**, code overlays, and gdb on the real console over a serial cable.
 
 **Projects of their own, not public yet:**
@@ -124,19 +145,6 @@ real machine.
 - **saturn-link:** a USB link between the PC and the console, from common parts.
 - **saturn-recomp:** recompiled games, into the Saturn and out of it.
 - **saroo-clone:** an open cartridge.
-
-### A BIOS of our own
-
-**[saturn-bios](https://github.com/cheviman/saturn-bios)** is an open boot ROM for the Saturn, with none
-of Sega's code in it: with it, neither the emulator nor your disc needs a BIOS dumped from a console. At power on six cubes fall on
-the water, and they are its menu: saves, controllers, a music player and settings, in six languages. It starts discs of every region, the ones Janus makes among them.
-
-| | |
-|---|---|
-| ![saturn-bios: the menu's cubes](docs/img/saturn-bios-menu.png) | ![saturn-bios: the music player](docs/img/saturn-bios-music.png) |
-
-It runs on chevoz, Ymir, Mednafen and Yabause, and hasn't run on a console yet. To use it, download
-[`saturn-bios.bin`](https://github.com/cheviman/saturn-bios/releases) and name it in `emulator.ini`.
 
 ## Made with Janus
 
