@@ -28,7 +28,8 @@
 #               render_point_xform and render_points_xform, with both cameras and with dots that aren't square, and
 #               their control negates the marks' y. The face shade discs (#574) draw faces lit flat and depth
 #               cued, and their two controls a copy of libmic3d's shade.c with one line changed. The cue colour discs
-#               (#1141) cue faces from a table of colours, the three ways. The cull discs
+#               (#1141) cue faces from a table of colours, the three ways. The cue mode discs (#1237) draw faces of
+#               every mode with the Gouraud cue and without it, and their control's cue takes them all. The cull discs
 #               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it. The
 #               level discs (#705) take a model of three meshes away from the camera and back, and the hide discs
 #               (#702) put occluders and portals before meshes at random. The last ones draw what satasset does to a
@@ -38,9 +39,10 @@
 #               runs of commands at one depth, and their control gives them in the other order. The instance discs
 #               (#1156) draw a list with animated models and fixed lists in it with render_meshes_post and
 #               render_meshes_xform and compare it with the four calls' own.
-# Version:      0.33.0
+# Version:      0.34.0
 # Created:      21-11-2026
-# Modified:     29-12-2026 (0.33.0: mic3d_lookat, camera_lookat alone, #1170),
+# Modified:     30-12-2026 (0.34.0: mic3d_cue_modes, the faces the depth cue leaves alone, #1237),
+#               29-12-2026 (0.33.0: mic3d_lookat, camera_lookat alone, #1170),
 #               29-12-2026 (0.32.0: mic3d_instances, animated models and fixed lists in a list, #1156),
 #               28-12-2026 (0.31.0: mic3d_cue_colors, the depth cue from a table of colours, #1141),
 #               29-12-2026 (0.30.0: mic3d_runs, runs of the program's commands at one depth, #1145),
@@ -571,6 +573,45 @@ saturn_add_disc(mic3d_cue_colors_control
 	IP_TITLE "SATURN-FULLSET MIC3D FOG"
 )
 target_include_directories(mic3d_cue_colors_control PRIVATE "${_shade_dir}")
+
+# The faces libmic3d's Gouraud depth cue leaves alone (#1237): cue_modes.c draws cue_modes.h's scene with the cue and
+# without it, and cue_modes.py compares the two lists command by command. The control links the program with a copy of
+# libmic3d's render.c whose cue takes every face, and must fail. A disc with the cue and its _off are one program but
+# for CUE_ON.
+# With pieces set the batch draws mesh by mesh: its discs have none.
+foreach(_disc IN ITEMS
+	"mic3d_cue_modes CUE_WAY=0 CUE_ON=1"
+	"mic3d_cue_modes_off CUE_WAY=0 CUE_ON=0"
+	"mic3d_cue_modes_two_cpus CUE_WAY=1 CUE_ON=1"
+	"mic3d_cue_modes_batch CUE_WAY=2 CUE_ON=1 CUE_NO_PIECES=1"
+	"mic3d_cue_modes_batch_off CUE_WAY=2 CUE_ON=0 CUE_NO_PIECES=1"
+	"mic3d_cue_modes_flat CUE_WAY=1 CUE_ON=1 CUE_FLAT=1"
+	"mic3d_cue_modes_flat_off CUE_WAY=1 CUE_ON=0 CUE_FLAT=1")
+	string(REPLACE " " ";" _disc "${_disc}")
+	list(POP_FRONT _disc _name)
+	saturn_add_disc(${_name}
+		SOURCES cue_modes.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D CUE"
+	)
+	target_compile_definitions(${_name} PRIVATE ${_disc})
+endforeach()
+set(_line "_face_cue_takes(uint32_t draw_mode, uint32_t color, bool textured)\n{\n")
+set(_render_modes_source "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d/render.c")
+file(READ "${_render_modes_source}" _render_modes)
+string(FIND "${_render_modes}" "${_line}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "mic3d_cue_modes_control: ${_render_modes_source} has no _face_cue_takes to change")
+endif()
+string(REPLACE "${_line}" "${_line}    return true; /* mic3d_cue_modes_control: CMakeLists.txt */\n" _copy
+	"${_render_modes}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/render_cue_modes.c" CONTENT "${_copy}" @ONLY NEWLINE_STYLE UNIX)
+saturn_add_disc(mic3d_cue_modes_control
+	SOURCES cue_modes.c "${CMAKE_CURRENT_BINARY_DIR}/render_cue_modes.c"
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D CUE"
+)
+target_include_directories(mic3d_cue_modes_control PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d")
 
 # libmic3d's cull of a whole mesh (#870): cull.c draws cull.h's steps with the cull and without it, and the command
 # lists must be the same; cull.py checks them. One disc for each display mode of MIC3D_CULL_MODE (cull.h's CULL_MODE_*:

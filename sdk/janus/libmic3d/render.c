@@ -435,6 +435,8 @@ static inline uint32_t _face_turn(uint32_t clip_flags);
 static inline uint32_t _face_turn_flips(uint32_t clip_flags);
 static inline bool _face_gouraud(const faces_t *faces, bool textured,
     const attribute_t *attribute);
+static inline bool _face_cue_takes(uint32_t draw_mode, uint32_t color,
+    bool textured);
 static void _cmdt_gouraud_turn(vdp1_cmdt_t *cmdt, uint32_t turn);
 static uint16_t _gouraud_table_turn(const volatile uint16_t *table,
     uint32_t turn);
@@ -2440,12 +2442,15 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
          * which other faces share, so a turned one gets a table of libmic3d's
          * own, light_gst_set's, with the program's entries in the order its
          * corners go out, as a cut face's quad does (#112). Without it each
-         * colour lands on another corner (#143). The depth cue gives the face
-         * its level's table instead (_face_gouraud). The pool is the
+         * colour lands on another corner (#143). The depth cue gives a face it
+         * takes its level's table instead (_face_cue_takes). The pool is the
          * master's */
         if ((turn != ORIENT_TURN_NONE) &&
             ((control_mode & PMOD_GOURAUD) != 0) &&
-            ((modes & (FACES_LIT | FACES_CUED)) == 0)) {
+            ((modes & FACES_LIT) == 0) &&
+            (((modes & FACES_CUED) == 0) ||
+                !_face_cue_takes(control_mode, attribute->palette_data.raw,
+                    polygon->flags.use_texture))) {
             if (on_slave) {
                 return _face_defer(faces, polygon, record);
             }
@@ -2498,7 +2503,9 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
                     faces->light_matrix)) << 16;
         }
 
-        if ((modes & FACES_CUED) != 0) {
+        if (((modes & FACES_CUED) != 0) &&
+            _face_cue_takes(control_mode, color_slot >> 16,
+                polygon->flags.use_texture)) {
             control_mode |= PMOD_GOURAUD;
             shading_slot = __shade_face_slot(depth);
         }
@@ -3687,10 +3694,14 @@ _inner_table_get(vdp1_cmdt_t *cmdt, split_face_t *record)
     }
 
     /* The Gouraud cue's table is its level's, with four equal entries: there
-     * is nothing to cut in it. With the cue from a table of colours a textured
-     * face keeps the program's (#1141) */
+     * is nothing to cut in it. A face the cue leaves alone keeps the program's
+     * (#1237), and with the cue from a table of colours a textured face does
+     * (#1141) */
     if (RENDER_FLAG_TEST(DEPTH_CUE) &&
-        (__state.render->depth_cue_colors == NULL)) {
+        (__state.render->depth_cue_colors == NULL) &&
+        _face_cue_takes(cmdt->cmd_pmod, cmdt->cmd_colr,
+            ((cmdt->cmd_ctrl & CTRL_COMMAND_MASK) <=
+                CTRL_COMMAND_CHARACTER_LAST))) {
         return NULL;
     }
 
@@ -5193,7 +5204,8 @@ _clip_piece_emit(pipeline_t *pipeline,
             : __shade_face_color(color, normal, faces->light_matrix);
     }
 
-    if ((pipeline->faces->modes & FACES_CUED) != 0) {
+    if (((pipeline->faces->modes & FACES_CUED) != 0) &&
+        _face_cue_takes(draw_mode, color, textured)) {
         draw_mode |= PMOD_GOURAUD;
         shading_slot = __shade_face_slot(depth);
     }
@@ -5406,7 +5418,37 @@ _face_gouraud(const faces_t *faces, bool textured,
 {
     return (((attribute->draw_mode.raw & PMOD_GOURAUD) != 0) &&
         (!RENDER_FLAG_TEST(DEPTH_CUE) ||
-            (textured && ((faces->modes & FACES_CUE_COLORS) != 0))));
+            (((faces->modes & FACES_CUE_COLORS) != 0) ? textured
+                : !_face_cue_takes(attribute->draw_mode.raw,
+                    attribute->palette_data.raw, textured))));
+}
+
+/* Whether the Gouraud depth cue goes on a command of draw_mode (CMDPMOD), color
+ * (CMDCOLR) and textured, or leaves it with the mode its mesh gives it (#1237).
+ * The VDP1 calculates colour on RGB codes alone, but for replace and shadow,
+ * and shadow with Gouraud shading, colour calculation 5, is prohibited; with
+ * MSB ON the calculation is replace (VDP1 User's Manual ST-013-R3, §6.3 pp. 90
+ * to 97). So not: a shadow; an MSB ON command; a sprite of a colour bank; a
+ * polygon whose colour isn't an RGB code (bit 15, __shade_color_lit).
+ * //? A lookup table's entries can be bank codes: they are in VDP1 VRAM, which
+ * a face doesn't read, so it takes the cue as an RGB table's does */
+static inline bool __always_inline
+_face_cue_takes(uint32_t draw_mode, uint32_t color, bool textured)
+{
+    if (((draw_mode & PMOD_MSB_ON) != 0) ||
+        ((draw_mode & (PMOD_HALF_ORIGINAL | PMOD_HALF_BACKGROUND)) ==
+            PMOD_HALF_BACKGROUND)) {
+        return false;
+    }
+
+    if (!textured) {
+        return __shade_color_lit(color);
+    }
+
+    const uint32_t color_mode = draw_mode & PMOD_COLOR_MODE_MASK;
+
+    return ((color_mode == PMOD_COLOR_MODE_RGB) ||
+        (color_mode == PMOD_COLOR_MODE_LOOKUP));
 }
 
 /* render_cmdt_insert turns a program's command as _face_turn turns a face, and the VDP1 gives a Gouraud table's entry N to the vertex it
