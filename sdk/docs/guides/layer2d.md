@@ -197,6 +197,11 @@ because they share the banks and the reads of VDP2 VRAM. A program that writes i
 uses `page_plane.h` instead, which places them in one copy or in two that change with the frame. Its screens are NBG0 to
 NBG3, with characters of 8 x 8 or 16 x 16 dots, and NBG2 and NBG3 come and go while the rest is shown.
 
+**A map too big for VRAM.** `scroll_plane` streams a map whose tiles all fit in VRAM. When the different cells don't
+fit, `cell_cache.h` (#1223) keeps only the ones in sight: you set the screens with `page_plane`, answer which cell is
+at (x, y) and unpack a cell's characters when asked (or say "not yet"), and call `cell_cache_view_set()` and
+`cell_cache_update()` once a picture. Give it places for two pictures in a row.
+
 ```c
 #include <scroll_plane.h>
 

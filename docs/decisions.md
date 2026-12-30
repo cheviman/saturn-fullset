@@ -18813,3 +18813,33 @@ b5ec28f54 against 88c984285, both on saturn-chevoz f3ef7547, on Windows, with th
   place later than those of a model whose faces share theirs.
 - **Not measured**: the console, and any program that draws one: the pictures were looked at in the model editor, whose
   VDP1 is the emulator's.
+
+### What the n38 tickets chose (30-12-2026)
+
+- **A cut textured face is drawn first as a quad with two opposite sides on the face's** (#1227, #1230), the fan's when it
+  is one. The VDP1 takes no texture coordinates, so the other direction is still approximate.
+- **The overlays' build id is not ld's hash** (#1228): ld hashes the debug information, which holds the tree's paths.
+  `saturn_build_id.cmake` rewrites the note after the link. Mapping the paths out of the debug information instead was not
+  chosen: a debugger looks for the sources there.
+- **A sound and the background reads share the drive by one queue** (#1224): the sound's read ahead is in a buffer of the
+  program's in work RAM, filled by reads of `cd-block/read.h` above every priority of the program's, so one engine sends
+  every command to the CD block. Left out: two clients taking turns at the CD block (two writers of its commands), and the
+  read ahead in the CD block's partitions (the reads have one partition and would end at each turn).
+- **A short feed is followed by time, not by CA** (#1221): CA's unit is 4,096 samples and the SCSP's timers can't be read,
+  so the driver counts timer A's requests from the key on by the slot's pitch; the count is behind the slot, never ahead.
+  Left out: a second timer of its own (a resource a program may use), and the SH-2 writing the ring by its own clock (the
+  silence when it is late would be lost).
+
+### V-blank-in's handler keeps the SCI held off (#1233, 30-12-2026)
+
+- The handler runs at level 15 (the SCU's), which the SCI can't pass. Measured on the emulator: 2,575 to 2,748 cycles in a
+  program that draws nothing, 3,442 (median) in samples/pc_link, half of it the DMA queue's transfer, and 5,057 in the V
+  blank that uploads dbgio's font. A character at 104,976 bit/s needs it under about 2,330. The limit stays at 69,985 bit/s
+  (74,574 at 352 dots). `//?` The console's figures aren't measured (#92).
+- **Nothing in the handler moves after it**: each of its register writes has the V blank or less (VBE about three quarters
+  of its first line, #977; INTBACK before VBLANK-OUT, ST-169-R1 p. 56).
+- **Not lowering the mask to 14**: it lets in every level-15 source, V-blank-in again where the program's callback or a long
+  queue outlasts a field, and a program's own level-15 on-chip interrupts, which today wait.
+- **Not taking the character from inside the handler** (a hook between steps and in the DMA's waits): it costs every
+  program, moves the writes after it, and still doesn't reach inside the program's callbacks, which have no bound, so the
+  limit couldn't be raised with any certainty. Polling and the DMAC take every rate.

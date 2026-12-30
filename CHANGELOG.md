@@ -13,6 +13,27 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **Music from the disc while files are read** (`codec_stream_config_t`'s `shared`, `shared_sectors` and `shared_mark`,
+  `codec/stream.h`, #1224): a sound given a buffer of the program's reads ahead into it by `cd-block/read.h`'s queue, before
+  the program's reads, which have the drive the rest of the time. The blocking reads go on too. Two new figures, `refills`
+  and `refill_wait_max`. Without the buffer a sound and the reads refuse each other as before. `codec_stream_stats_t` grows
+  to 144 bytes, so a program built against the old header must be rebuilt.
+- **A store of a file's chunks** (`cd_store_*`, `<janus/cd-block/store.h>`, #1222): a file cut in chunks of one size, the
+  ones in use kept in the memories the program gives (low work RAM, a RAM cartridge) and the others read with `cd_read`
+  while the program runs. The chunk asked for longest ago makes room, never one given in the last pictures; ranges are read
+  ahead into empty places; a wait for loading screens.
+- **The cells of a map too big for VRAM** (`layer2d/cell_cache.h`, #1223): the ones in sight kept in VDP2 VRAM over
+  `page_plane`, N x N characters with a palette each, in places shared by up to four planes and given away by age, never one
+  that is in this picture or in the one still shown. A cell the program doesn't have yet shows a stand-in until it comes.
+- **Saved games packed on the console** (`janus/save_pack.h`, #1226), record by record, with no memory for the whole: an
+  adaptive range coder that tells each byte against the last record of its size, 53,248 bytes of work that may be video
+  memory, and a check that reports a damaged save.
+- **A feed's ring can be small** (`scsp_sound_feed_short_alloc()`, `scsp.h`, #1221): blocks of 256 samples up in place of
+  4,096, so four voices decoded as they play take 7,180 bytes of sound RAM each instead of 32 KB. The driver follows them by
+  the SCSP's timer A. A block lasts at least 512 output samples.
+- **satasset draws a character for a face whose texture has another shape** (`satasset mesh --bake`, `BAKE` in
+  `saturn_add_asset`, #699): a triangle's mapping, a turned or a slanted one, which were refused. `--bake-density` says the
+  most dots a unit of the model has and `--bake-bend` how much two triangles may bend and still be one face. Off by default.
 - **A list that ends just after V-blank-in can be shown in that blank** (`vdp1_sync_late_set()`, #1211): in the variable
   mode its frame buffer change goes in the same V blank without the erase, and the next list's covering polygon grows to the
   whole screen, instead of waiting a field. `vdp1_sync_change_blank_get()` counts them. Off by default.
@@ -752,6 +773,13 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Changed
 
+- **A file's sector buffer comes from the heap** (#1220): naming `fopen()` no longer brings 16 KB of buffers into a program
+  (`.bss` 16,272 bytes smaller). Each file open holds 2 KB of heap from `open()` to `close()`; with no room `open()` fails
+  with `ENOMEM`. A program that takes its whole heap must leave that much for its files, or open them first.
+- **The sound driver is about 2.2 KB larger** (#1221), and `scsp_sound_feed_t` has one more field, so a program built
+  against the old header must be rebuilt.
+- **The slices an update of the QOA pool decodes may change between two updates** (`codec/qoa_pool.h`, #1225): written in
+  `config.slices`; 2 or more, and with a job never more than the job's memory was sized for. It only was not said.
 - **By interrupt the PC link takes no rate above 69,985 bit/s** (74,574 at 352 dots, #1215): `pc_link_open()` gives
   `PC_LINK_ERROR_RATE`. Above it the V-blank-in's handler lost characters, more or fewer by where the code fell. Polling and
   DMA take every rate.
@@ -950,6 +978,17 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **A textured face cut by the near plane or a guard plane no longer has its texture slanted or turned** (libmic3d, #1227,
+  #1230).
+- **The allocator's NULLs set `errno` to `ENOMEM`** (#1231): `malloc`, `calloc`, `realloc`, `memalign`, `lwram_malloc`,
+  `dram_cart_malloc` and the rest, under a rule too, so `fopen()` with a full heap says `ENOMEM` whichever of its two
+  allocations fails. A request past 1 GB gives `NULL`: `realloc` cut the block to nothing and returned it.
+- **An overlay that includes a header of the project's own `add_custom_command` builds from clean** (#1232), when the header
+  is among the program's sources, or a target of the project's makes it and the program has `add_dependencies()` on it.
+- **The repository's programs are the same from a tree at any path** (#1228): a test's or a sample's assert names its file
+  from `sdk/`, and the build id of a program with overlays no longer hashes the debug information. A game on an installed
+  Janus keeps its `__FILE__`; with overlays its build id has another value than before (20 bytes of `A.BIN` and of each
+  `.OVL`).
 - **The crash screen is silent** (#1213): an exception's screen and an assert's stop the sound CPU and mute the SCSP, so a
   looped sound or a stream's last block no longer rings while the screen is up.
 - **satasset: a COLLADA node that mirrors gives its faces with their front out** (a negative scale on one or three axes,

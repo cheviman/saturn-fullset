@@ -898,6 +898,15 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/page_planes/page_plane_options.py build/sdk/tests/page_planes --control lines3_screen
    ```
 
+   A map with more different cells than VRAM holds (#1223, `layer2d/cell_cache.h`),
+   [`tests/cell_cache`](tests/cell_cache): 3 x 3 and 6 x 6 character cells at 320 and 640 dots on one and two planes,
+   256 colours, scrolls, jumps, late and changed cells, every picture compared with the map drawn whole; its controls
+   (a place taken while on the screen, the edge's cut cells left out) must fail.
+
+   ```
+   py sdk/tests/cell_cache/cell_cache.py build/sdk/tests/cell_cache
+   ```
+
    The fade by mix (#1161, `layer2d/fade.h`), [`tests/fade_mix`](tests/fade_mix): NBG0, NBG1, two sprites and the back
    screen of one colour, two groups fading to white and then from another colour, by their own amounts. Every frame the
    emulator shows must be one of the pictures the script works out, whole and in order, so the back screen and the sprites
@@ -3271,7 +3280,8 @@ fields in the middle of a sound leaves silence and then the sound at its place; 
 old sound has to be found there. The pool in 8 bits (`config.pcm8b`, #1160) goes through all of it again: what comes out
 must be each decoded sample's high byte, and each pool held to the other's samples has to be found wrong. Sounds kept as
 samples (`CODEC_QOA_POOL_SAMPLES()`, #1169) are played in a pool of each width, and the program reads their room in sound
-RAM back and holds it to the source. It prints the times too.
+RAM back and holds it to the source. It prints the times too. `config.slices` may be written between two updates (#1225): the
+`_budget` discs hold the sound to the same files with another number at each update.
 
 A play can begin at any sample (#1148), as after a pause, loops included. With `config.begins` the call decodes nothing: a
 job of the slave brings each sound's beginning and `codec_qoa_pool_update()` starts the slot. The same script runs two discs
@@ -3319,12 +3329,26 @@ sound, and is counted (`codec_stream_stats_get`). `fopen`'s reads, `fs_load()` a
 working while it plays: the stream does them, a sector for each command, and keeps itself going. The CD's audio
 doesn't: there is one pickup.
 
+A program that reads its files in the background while its music plays gives the sound a buffer of its own (`.shared`,
+`.shared_sectors`, `.shared_mark`, #1224), 130 KB for 14.5 s of 22,050 Hz mono, and calls `cd_read_update()` once a
+frame and `cd_read_idle()` where its idle begins, beside `codec_stream_update()`. `stream.h` says how the two share
+the drive. `audio_stream.py --shared` plays the same discs with reads going on all the time, and its control
+`priority`, the sound's reads at a low priority, must be heard with a gap.
+
 A program that must fit each field evens that work out with `.update_sectors = 1` and, when the slave decodes, `.one_share =
 true` (#1122): one sector and one update's share a call, where by default two of each come together. `audio_stream.py
 --paced` holds a disc to it, and its control `paced`, the disc without the options, must fail.
 
 Under it there is a feed (`scsp_sound_feed_*`, `scsp.h`): 16-bit sound, mono or stereo, that a program writes while it
 plays, whatever makes it. The sound driver clears what the slots have played.
+
+A voice decoded as it plays doesn't need 32 KB: `scsp_sound_feed_short_alloc()` gives it a ring of a few KB (#1221).
+[`feed_short.py`](tests/feed_short.py) plays four such voices of 7,180 bytes and finds every sample in the audio; its
+control, a driver that follows them by CA as it does the long ones, must fail:
+
+```
+python3 sdk/tests/feed_short.py build/sdk
+```
 
 The CPU copies a feed's samples to sound RAM. `scsp_sound_feed_dma_set()`, or `.dma = true` in the stream's
 configuration, has the SCU's DMA do it on level 0 while the program goes on (#1070), and the CPU copies what the DMA
@@ -3378,6 +3402,9 @@ python3 sdk/tests/audio_stream.py build/sdk --control start
 python3 sdk/tests/audio_stream.py build/sdk --dma
 python3 sdk/tests/audio_stream.py build/sdk --control dma
 python3 sdk/tests/audio_stream.py build/sdk --control phase
+python3 sdk/tests/audio_stream.py build/sdk --shared
+python3 sdk/tests/audio_stream.py build/sdk --shared --drive saroo
+python3 sdk/tests/audio_stream.py build/sdk --control priority
 ```
 
 On a console, `--build-only --keep <folder>` leaves the discs in `<folder>/build/audio_stream_<name>.cue`, each with
@@ -5302,17 +5329,17 @@ python3 sdk/tests/net_disc.py build/sdk --rate-apart
 
 ### The C library, and each SH-2's thread-local storage
 
-Janus's C library is picolibc's (#48): `<stdio.h>`, `<string.h>`, `<stdlib.h>`, `<math.h>` and the rest are
-the standard ones, and libjanus adds what picolibc leaves to the system: the malloc family over TLSF, `_exit`,
-`abort` and `__assert_func` (a failure's screen, "When a program fails" below) and `stdin`, `stdout` and `stderr` (below).
-`memalign` is in `<malloc.h>` and `aligned_alloc` in `<stdlib.h>` (below). picolibc keeps `errno` and the rest of its state
-thread-local, through GBR, and each CPU has a block of its own, filled from the program's `.tdata` and `.tbss`
-before anything else runs on it (`janus.x`, `__sys_init`, `_slave_init`). The check,
-[`tests/tls`](tests/tls): the master and the slave read and write a `__thread` variable of each section and
-`errno` (set by `strtol`), and each must see the initial values in its own block and keep its own values,
-whatever the other wrote (each CPU purges its cache before it reads what the other may have written, as neither
-cache sees the other's writes, #378); `--control shared` points the slave at the master's block, and its ten checks
-must all fail with the shared block's values.
+Janus's C library is picolibc's (#48): `<stdio.h>`, `<string.h>`, `<stdlib.h>`, `<math.h>` and the rest are the
+standard ones, and libjanus adds what picolibc leaves to the system: the malloc family over TLSF, `_exit`, `abort` and
+`__assert_func` (a failure's screen, "When a program fails" below) and `stdin`, `stdout` and `stderr` (below).
+`memalign` is in `<malloc.h>` and `aligned_alloc` in `<stdlib.h>` (below). A NULL of the allocator for lack of memory
+leaves `ENOMEM` in `errno` ([`malloc_errno.py`](tests/malloc_errno.py), #1231). picolibc keeps `errno` and the rest of
+its state thread-local, through GBR, and each CPU has a block of its own, filled from the program's `.tdata` and
+`.tbss` before anything else runs on it (`janus.x`, `__sys_init`, `_slave_init`). The check, [`tests/tls`](tests/tls):
+the master and the slave read and write a `__thread` variable of each section and `errno` (set by `strtol`), and each
+must see the initial values in its own block and keep its own values, whatever the other wrote (each CPU purges its
+cache before it reads what the other may have written, as neither cache sees the other's writes, #378); `--control
+shared` points the slave at the master's block, and its ten checks must all fail with the shared block's values.
 
 ```
 python3 sdk/tests/tls.py build/sdk
@@ -5758,23 +5785,23 @@ prints what each call takes against the float API. It needs GCC or clang for the
 python3 sdk/tests/sh4zam_fixed.py build/sdk --sh4zam <fork> --libgimbal <fork> --cglm <cglm>
 ```
 
-A program reads the disc's files with stdio (#195): `fopen(path, "rb")`, `fread`, `fseek`, `ftell` and `fclose`
-are picolibc's, over libjanus's `open`, `read`, `lseek` and `close`, which find the path with `cdfs_path_find`
+A program reads the disc's files with stdio (#195): `fopen(path, "rb")`, `fread`, `fseek`, `ftell` and `fclose` are
+picolibc's, over libjanus's `open`, `read`, `lseek` and `close`, which find the path with `cdfs_path_find`
 (`kernel/fs/cd/cdfs.h`) and read through the CD block (the first `open` initializes it). A `read` takes all the
 sectors it touches with one Play (`cd_block_bytes_read`, #911): the whole ones go straight to the caller's buffer, at
-any address, and the first when the bytes start inside it and the last go through the file's one-sector buffer,
-which keeps the last for the next `read`; before #911 each sector was a Play of its own, a seek a sector. picolibc's
-`fread` goes through its own 512-byte buffer, built with its fast-bufio option (#917): it copies what the buffer
-holds, and hands the rest of the request to `read` whole when it is 512 bytes or more, so a big `fread` is one Play;
-a smaller rest refills the buffer with a `read` of 512 bytes. A file read in order, from its start or from the sector
-after the last one read, has the drive go on to the file's end, so whatever the pieces it takes one Play (#1023,
-`cd_block_ahead_read`, below); a `read` anywhere else asks for its own sectors and no more. A toolchain built before #917 takes each byte through `getc` and calls `read`
-512 bytes at a time, a Play a sector.
-`saturn_add_disc(... FOLDERS <folder>...)` puts each folder in the disc's root under its own name with all it holds,
-and `FILES` puts files there; any name goes: satdisc gives the BIOS's ISO 9660 tree an 8.3 name for each
-and keeps the names as they are in a Joliet tree, which is where `fopen` looks, so a program opens
-`"<folder>/<path>"` exactly as the build's folder names it (case included). `ISO9660_FULL_NAMES` gives the BIOS's
-tree full ISO 9660 names instead of 8.3 ones (up to 31 characters with the '.', as SaturnRingLib's discs have
+any address, and the first when the bytes start inside it and the last go through the file's one-sector buffer, which
+keeps the last for the next `read` (2,048 bytes of the heap, taken by `open` and given back by `close`, #1220); before
+#911 each sector was a Play of its own, a seek a sector. picolibc's `fread` goes through its own 512-byte buffer,
+built with its fast-bufio option (#917): it copies what the buffer holds, and hands the rest of the request to `read`
+whole when it is 512 bytes or more, so a big `fread` is one Play; a smaller rest refills the buffer with a `read` of
+512 bytes. A file read in order, from its start or from the sector after the last one read, has the drive go on to the
+file's end, so whatever the pieces it takes one Play (#1023, `cd_block_ahead_read`, below); a `read` anywhere else
+asks for its own sectors and no more. A toolchain built before #917 takes each byte through `getc` and calls `read`
+512 bytes at a time, a Play a sector. `saturn_add_disc(... FOLDERS <folder>...)` puts each folder in the disc's root
+under its own name with all it holds, and `FILES` puts files there; any name goes: satdisc gives the BIOS's ISO 9660
+tree an 8.3 name for each and keeps the names as they are in a Joliet tree, which is where `fopen` looks, so a program
+opens `"<folder>/<path>"` exactly as the build's folder names it (case included). `ISO9660_FULL_NAMES` gives the
+BIOS's tree full ISO 9660 names instead of 8.3 ones (up to 31 characters with the '.', as SaturnRingLib's discs have
 them, #248): what a program that reads that tree itself (GFS) sees; `fopen` still finds the Joliet names. On the
 console (SAROO) such a disc boots and shows what the native shows; the console's own drive is pending (#324,
 `docs/decisions.md`). The disc folder (`<name>.cd`) doesn't say which names the build chose, so the native emulator
@@ -5801,12 +5828,13 @@ native emulator charges no seek by distance (cheviman/saturn-chevoz#284), so wha
 console's own drive. The check, `tools/tests/satdisc_test.py`, reads the files' sectors out of the image's directories;
 its control is the same disc without the order.
 
-`fopen` only reads: a mode that writes
-(`"w"`, `"a"`, `"r+"`) gives `NULL` with `errno` `EROFS`; a missing file `ENOENT`, a folder `EISDIR`, a file in
-the middle of a path `ENOTDIR`, and a ninth file open at once `EMFILE` (`FILE_OPEN_MAX`, `libc/sys/file.c`). The
-check, [`tests/file`](tests/file): the program opens and reads files of [`tests/file/data`](tests/file/data) (lower
-case, a space, a long name, a file of three sectors read whole, across a sector's end and past its end, two read in
-turns) against the same file linked into the program, and every error above; the control's disc has one byte of the
+`fopen` only reads: a mode that writes (`"w"`, `"a"`, `"r+"`) gives `NULL` with `errno` `EROFS`; a missing file
+`ENOENT`, a folder `EISDIR`, a file in the middle of a path `ENOTDIR`, a ninth file open at once `EMFILE`
+(`FILE_OPEN_MAX`, `libc/sys/file.c`), and a heap with no room for the file's buffer `ENOMEM`. The check,
+[`tests/file`](tests/file): the program opens and reads files of [`tests/file/data`](tests/file/data) (lower case, a
+space, a long name, a file of three sectors read whole, across a sector's end and past its end, two read in turns)
+against the same file linked into the program, every error above, eight files read at once, the heap after 32 opens
+and closes and with no room, and by nm what naming `fopen()` brings (#1220); the control's disc has one byte of the
 long file changed, and only the check that reads it must fail.
 
 ```
@@ -6211,8 +6239,10 @@ idle to give, and slow it by the ticks and the bus they take. At most `sectors_p
 between two updates, 180 a second at 60 frames, over a 2x drive's 150 (`cd_read_config_set`;
 `CD_READ_SECTORS_PER_UPDATE_MAX` lets the window alone decide). The drive is one: while a sound plays from the disc
 `cd_read_start()` refuses (`CD_READ_ERROR_STREAM`), and while a read is queued `codec_stream_play()` does
-(`CODEC_STREAM_ERROR_BUSY`); a `cd_block_sectors_read()` in the middle of a read (`fs_load`, `fopen`) is made, the read
-stopping for it and going on after. A packed file read this way is unpacked with `fs_unpack(file, file_size,
+(`CODEC_STREAM_ERROR_BUSY`), unless the sound has a buffer of its own and shares the drive (`codec_stream_config_t`'s
+`shared`, #1224); a `cd_block_sectors_read()` in the middle of a read (`fs_load`, `fopen`) is made, the read
+stopping for it and going on after. What doesn't fit in memory is read in chunks while it is used with `cd-block/store.h`
+(#1222, [`cd_store.py`](tests/cd_store.py)). A packed file read this way is unpacked with `fs_unpack(file, file_size,
 destination, destination_size, &size)` (libbcl's `fs_load.h`, `fs_load`'s checks).
 
 ```c
@@ -6626,13 +6656,15 @@ all the program's overlays share: only one is in the region at a time. It is for
 work RAM with its data (#905: the OutRunners port's). A program may have several regions, each with its own overlays
 (#1119, below).
 
-A program declares its overlays before it, with
-`saturn_add_overlay(<program> <NAME> SOURCES <files>... [LIBRARIES <names>...] [REGION <region>])`, and their
-region on `saturn_add_disc(<program> ... OVERLAY_REGION HIGH|LOW <size>)`, which `saturn_add_program` takes too. NAME
-is 1 to 8 of A-Z, 0-9 and _, the disc's file names at ISO 9660 level 1, and a program has 255 overlays at most. The
-sources are C, C++ or assembly, and compile with the program's options, definitions and include folders. They may include
-the headers of the program's assets. What the whole program has once, `main`, `user_init()`, `malloc` and C++'s global
-`operator new` and `delete` among it, goes in the program: the build stops an overlay that defines it (`<mm/overlay.h>`).
+A program declares its overlays before it, with `saturn_add_overlay(<program> <NAME> SOURCES <files>... [LIBRARIES
+<names>...] [REGION <region>])`, and their region on `saturn_add_disc(<program> ... OVERLAY_REGION HIGH|LOW <size>)`,
+which `saturn_add_program` takes too. NAME is 1 to 8 of A-Z, 0-9 and _, the disc's file names at ISO 9660 level 1, and
+a program has 255 overlays at most. The sources are C, C++ or assembly, and compile with the program's options,
+definitions and include folders. They may include the headers of the program's assets. A header of your own that an
+`add_custom_command` makes: list it among the program's sources, or make it in a target and
+`add_dependencies(<program> <target>)` (#1232). What the whole program has once, `main`, `user_init()`, `malloc` and
+C++'s global `operator new` and `delete` among it, goes in the program: the build stops an overlay that defines it
+(`<mm/overlay.h>`).
 
 In C++ (#1058) ld keeps one copy in the whole program of each inline function, template, inline variable and virtual
 table that several files use (COMDAT groups), and an overlay's could be the one the resident code's calls go to. So the
@@ -6666,7 +6698,7 @@ reference`). The resident code may call into an overlay only while that overlay 
 Each overlay is written as its own file, `<NAME>.OVL`, which `saturn_add_disc` puts in the disc's root
 (`saturn_add_program` leaves it in `<build>/<program>.overlays/`); the program's binary leaves the overlays out. The
 file starts with a 32-byte header (`kernel/mm/overlay_file.h`): "JOVL", a version, the overlay's index, a CRC-8 of
-the rest, its size and the program's build id (ld's `--build-id=sha1`).
+the rest, its size and the program's build id (a SHA-1 of the program without its debug information and symbols, #1228).
 
 In C, `#include <mm/overlay.h>`, and `overlay_load("NAME")` reads the file into the region and returns 0, or an error:
 `OVERLAY_ERROR_UNKNOWN` (no overlay of that name), `OVERLAY_ERROR_SIZE`, `OVERLAY_ERROR_HEADER`, `OVERLAY_ERROR_BUILD`
@@ -6967,6 +6999,15 @@ it on a console:
 
 ```
 python3 sdk/tests/save_rounds.py build/sdk
+```
+
+A saved game that doesn't fit in the backup memory (#1226, `save_pack.h`), [`tests/save_pack`](tests/save_pack):
+`save_pack_put` takes the records one by one and `save_unpack_get` gives them back; `save_unpack_end` says whether
+they are the ones packed. The disc round-trips streams with the work in work RAM and both VRAMs, gives every room too
+small, and damages, cuts and makes up packed bytes; its control changes one byte and must fail:
+
+```
+python3 sdk/tests/save_pack.py build/sdk/tests/save_pack
 ```
 
 ### The stacks and their guard

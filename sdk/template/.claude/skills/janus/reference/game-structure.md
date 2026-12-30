@@ -143,6 +143,13 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
   and goes on later. Every change is a seek there and back, and a low read ends only when the others leave the drive.
 - **A wait for one read is `cd_read_wait()`** (#994), not a loop over its `state`: after it the struct is the program's
   again, on the stack or not. A read whose struct goes away before it is told is let go with `cd_read_release()`.
+- **What doesn't fit in memory, in chunks** (`cd-block/store.h`, #1222): cut the files in chunks of whole sectors,
+  each good by itself, and give the store the memory the logic leaves and the cartridge if there is one (the same
+  program with one or both). Once a picture: `cd_read_update()`, `cd_store_update()`, `cd_store_get()` for each chunk
+  the picture needs (NULL: ask again next picture, it is on its way), `cd_read_idle()`. On the loading screen
+  `cd_store_ahead()` and `cd_store_wait()`. A chunk alone took 3 pictures of 30 a second to arrive near where the
+  drive was (native): a picture has something to draw without it. With places in the cartridge, copy to the VDPs with
+  the CPU, not the SCU's DMA, while the store reads.
 - **Not the slave reading the disc.** The CD block's functions hold no lock between the two CPUs (#682's decision in
   docs/decisions.md): one CPU drives the drive.
 

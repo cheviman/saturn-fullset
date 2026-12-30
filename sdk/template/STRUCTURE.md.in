@@ -68,6 +68,9 @@ A cache, never a need: the same scenes and the same reads, and each file read on
 (`dram_cart_heap_present()`, `dram_cart_malloc()`), so the next time it is copied, not read. <What the game keeps
 there first, and what that frees: the drive during play, a scene's load.>
 
+A game whose data is read during play keeps its chunks in low work RAM and, with a cartridge, in both
+(`cd-block/store.h`).
+
 <A port, while it needs the cartridge: each piece it holds, so that it can be taken out. Empty when it needs none.>
 
 | piece | size | scene that uses it | where it goes without the cartridge |
