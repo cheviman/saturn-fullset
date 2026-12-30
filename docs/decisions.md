@@ -18922,3 +18922,16 @@ b5ec28f54 against 88c984285, both on saturn-chevoz f3ef7547, on Windows, with th
   cheviman/saturn-chevoz#163's disc on the console, as `bus_timing.py` waits for its own.
 - **`satdisc_test.py`** reads the plain disc back with a reader of its own, and with xorriso too where there is one (#1255).
 - **`dual.py --console`** ends 77, neither passed nor failed, while the console's photo is of older lists (#1256).
+
+### libgame2d's sounds with every slot taken (#1243, 30-12-2026)
+
+- **The one that gives way** is that of least priority, then the quietest, then the oldest: a loud sound is the one the
+  player misses, so loudness goes before age. A looped one gives way only to a greater priority, since once cut it
+  doesn't come back.
+- **The new sound is not keyed on over the old one**: the slot is keyed off and `endFrame` keys the new one on after the
+  release, up to two frames later. On the native the output then steps 0.129 of its peak at most (the waves' own steps,
+  0.126), against 1.096 without the wait. No console run has heard it yet. Rejected: waiting the 6 ms inside the call (a
+  third of a frame for every sound taken) and a change in the driver.
+- **A program that never fills the slots** keys the same sounds on the same slots with the same registers, up to 4
+  samples later. While they sound, 2 of 451,572 samples differ; in the releases, more than half: the wave goes on from
+  where the key off found it.

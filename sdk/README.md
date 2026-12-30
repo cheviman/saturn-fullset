@@ -441,8 +441,13 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/game2d/ember_tide.py build/sdk/samples/ember_tide/ember_tide_control.cue --expect-fail pace
    py sdk/tests/game2d/features.py build/sdk/tests/game2d
    py sdk/tests/game2d/limits.py build/sdk/tests/game2d
+   py sdk/tests/game2d/priority.py build/sdk/tests/game2d
    py sdk/tests/game2d/cost.py build/sdk/tests/game2d/game2d_cost.cue
    ```
+
+   `priority.py` checks the sounds with every slot taken (#1243): the slots' registers against the rule (its control,
+   every priority the other way round, must fail), and the output of 30 takes of one slot for a click (its control
+   plays over the slot, and clicks).
 
    A game's test can come from a recording of its input (cheviman/saturn-chevoz#261): `chevoz_headless --record
    <file>` writes what the pads set each frame and what the SMPC hands the program for it, and `--replay <file>`

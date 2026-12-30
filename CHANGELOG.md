@@ -13,6 +13,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **Sound priorities** (`playSoundPriority`, `GAME_SOUND_PRIORITY`, `<game2d.h>`, #1243): with every slot taken the
+  sound of least priority gives way, among equals the quietest and then the oldest, a looped one only to a greater
+  priority. It is keyed off first and the new one starts once it has released, so there is no click.
 - **Sounds with a place** (`scsp_place_*`, `<janus/scsp/place.h>`, #1242): from where the listener and each source are
   and how they move, each slot's level (a near and a far distance, inverse or linear between them), pan, pitch
   (Doppler, off unless a speed of sound is given) and, if wanted, its send to the DSP by distance.
@@ -792,6 +795,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Changed
 
+- **`playSound` and `playSoundEx` with every slot taken** (#1243) no longer stop the program with an assert: they take
+  the slot of the quietest sound that isn't looped (the oldest, among equals), or play nothing.
 - **A file's sector buffer comes from the heap** (#1220): naming `fopen()` no longer brings 16 KB of buffers into a program
   (`.bss` 16,272 bytes smaller). Each file open holds 2 KB of heap from `open()` to `close()`; with no room `open()` fails
   with `ENOMEM`. A program that takes its whole heap must leave that much for its files, or open them first.
