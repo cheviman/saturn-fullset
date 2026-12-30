@@ -166,9 +166,19 @@ the new one, the new one isn't played. `playSound` plays at priority 0 (`GAME_SO
 another, and returns false when it wasn't played:
 
 ```c
-playSoundPriority(boss_roar, GAME_VOLUME_MAX, 0, false, 2);
-if (!playSoundPriority(footstep, 120, 0, false, -1)) {
-	// Too much going on: the step is left out.
+#include <game2d.h>
+
+// From loadSound, as jump_sound above.
+static Sound boss_roar;
+static Sound footstep;
+
+void
+bossFrame(void)
+{
+	playSoundPriority(boss_roar, GAME_VOLUME_MAX, 0, false, 2);
+	if (!playSoundPriority(footstep, 120, 0, false, -1)) {
+		// Too much going on: the step is left out.
+	}
 }
 ```
 

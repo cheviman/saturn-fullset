@@ -7,9 +7,10 @@ Description:  Test satdisc against independent ISO 9660 readers: xorriso/osirrox
               the files' order of #912 against that reader's extents;
               the directory records' dates of #315 against that reader and, where it is installed, osirrox's.
               Our reader runs on every system, so no check is skipped for want of a program.
-Version:      0.7.0
+Version:      0.7.1
 Created:      17-11-2026
-Modified:     30-12-2026 (0.7.0: the plain disc is read by our reader everywhere, and no longer exits 77 without
+Modified:     30-12-2026 (0.7.1: satdisc by a relative path, on Windows too);
+              30-12-2026 (0.7.0: the plain disc is read by our reader everywhere, and no longer exits 77 without
               xorriso);
               28-12-2026 (0.6.0: every path under a folder whose name no ANSI code page writes, #1094);
               24-12-2026 (0.5.0: the files' order, #912); 30-11-2026
@@ -851,7 +852,8 @@ def main():
 		print(f"usage: {sys.argv[0]} <path to satdisc>")
 		return 1
 
-	satdisc_path = sys.argv[1]
+	# Windows does not start a program by a relative path with /.
+	satdisc_path = str(Path(sys.argv[1]).resolve())
 	if not os.path.isfile(satdisc_path):
 		print(f"satdisc not found at {satdisc_path}")
 		return 1
