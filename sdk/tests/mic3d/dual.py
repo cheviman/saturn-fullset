@@ -8,9 +8,10 @@ Description:  Runs libmic3d's test disc on both SH-2's (sdk/tests/mic3d/dual.c; 
               photo is compared with (against the console's own with --console). --costs prints what the split's
               hand-off cost (mic3d_dual_costs), and --pad and --points check its controls (mic3d_dual_costs_pad and
               mic3d_dual_costs_points).
-Version:      0.7.0
+Version:      0.7.1
 Created:      27-11-2026
-Modified:     24-12-2026 (0.7.0: --shared, #1014),
+Modified:     30-12-2026 (0.7.1: --console waits for the console while its photo is of other lists, #1256),
+              24-12-2026 (0.7.0: --shared, #1014),
               24-12-2026 (0.6.0: --points, #1003),
               24-12-2026 (0.5.1: --pad counts a pad a job, not a start, #600),
               24-12-2026 (0.5.0: --deferred, #884),
@@ -34,7 +35,9 @@ the slave's ticks may be 0: on the console its time was 0 us in 15 of the 32 ste
 hashes the console's photo is compared with (dual.h's DUAL_S_HASH_ALONE, step 0's master-alone hash, and FNV-1a
 over every step's master-alone hash) are printed as info:. --console checks them against the console's run
 (CONSOLE, built at CONSOLE_BUILD): those discs came after #381 moved the clear polygon's first row
-into the lists; a disc whose libmic3d or clear polygon draws other lists isn't compared.
+into the lists; a disc whose libmic3d or clear polygon draws other lists isn't compared: while the photo is older
+than the lists (CONSOLE_OUTDATED) other hashes end the run as waiting for the console, 77, neither passed nor failed
+(any other check that fails still ends it 1).
 
 --deferred runs mic3d_dual_turned (#884), whose unlit Gouraud faces only the master can turn: it prints how many of the
 slave's faces a frame are left to it, and the split's time isn't judged. --shared runs mic3d_dual_cut or
@@ -83,11 +86,14 @@ from frt_perf import CLOCK_HZ
 # disc of today, still different in 32 of 32 steps, and the console hasn't run it.
 # The commit those discs were built at and the day of the run, for --console's help: what changes CONSOLE changes these.
 # 904837ad is 83546f08 of before #661's rewrite of the history, as #49, #328 and #601 name it.
-# //? Since #1174 (29-12-2026) each face's CMDCTRL in these discs' lists is a jump assign (1004H, not 0004H), as
-# libmic3d now writes it, so every disc's hashes are other ones and --console fails until the console runs them.
+# //? CONSOLE_OUTDATED says why the photo's hashes can't be today's (#1256): None once CONSOLE is of today's lists.
 CONSOLE_BUILD = "904837ad"
 CONSOLE_DATE = "08-12-2026"
 CONSOLE = {False: (0x8495AA7A, 0xE476C468), True: (0x4F578417, 0xC73AA111)}
+CONSOLE_OUTDATED = ("since #1174 (29-12-2026) each face's CMDCTRL in these discs' lists is a jump assign (1004H, not "
+	"0004H), as libmic3d now writes it")
+# The end of a run that waits for the console: ctest's usual SKIP_RETURN_CODE, apart from passed (0) and failed (1).
+EXIT_WAITING = 77
 
 # A Janus disc reaches its program near frame 855 with the US BIOS; on the native the steps with their hashes
 # are done well before this.
@@ -466,6 +472,8 @@ def main():
 		speedup = mean_alone / mean_split if mean_split else 0.0
 		print(f"ok: means (us): master alone {mean_alone:.1f}, split master {mean_split:.1f}, slave {mean_slave:.1f}, speedup {speedup:.2f}")
 
+		waiting = False
+
 		# Check 6: the two hashes the console's photo is compared with.
 		first_hash = w[h["DUAL_W_STEP"] + h["DUAL_S_HASH_ALONE"]]
 		fold = h["DUAL_FNV_OFFSET"]
@@ -477,7 +485,13 @@ def main():
 		print(f"info: first hash {first_hash:08X}, fold hash {fold:08X}")
 		if args.console:
 			console_first, console_fold = CONSOLE[args.stale]
-			if first_hash != console_first or fold != console_fold:
+			differs = first_hash != console_first or fold != console_fold
+			if differs and CONSOLE_OUTDATED:
+				print(f"WAITING for the console: first hash 0x{first_hash:08X}, fold hash 0x{fold:08X}; its photo of "
+					f"{CONSOLE_DATE}, discs built at {CONSOLE_BUILD}, has 0x{console_first:08X} 0x{console_fold:08X} of other "
+					f"lists: {CONSOLE_OUTDATED}")
+				waiting = True
+			elif differs:
 				print(f"FAIL: first hash 0x{first_hash:08X} or fold hash 0x{fold:08X} differs from the console's 0x{console_first:08X} 0x{console_fold:08X}")
 				failed = True
 			else:
@@ -514,6 +528,9 @@ def main():
 		if failed:
 			print("dual: checks failed")
 			return 1
+		if waiting:
+			print("dual: waiting for the console")
+			return EXIT_WAITING
 		print("dual: passed")
 		return 0
 	finally:

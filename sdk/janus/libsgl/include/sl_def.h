@@ -2006,6 +2006,8 @@ extern void slLoadMatrix(FIXED (*)[3]);
  * angle argument is the roll ANGLE. Goes to gamemath's fix16_mat43_inplace_lookat_sincos() on the current matrix, using
  * libsgl's own sine and cosine.
  *
+ * Straight up or down with angle 0 the matrix becomes SGL's view, with its overflowed yaw (SGL exception, #1254).
+ *
  * ### Example
  * @code{.c}
  * FIXED cam_pos[3] = { 0, 0, -0x640000 }, target_pos[3] = { 0, 0, 0 }; // from z = -100.0 to the origin
