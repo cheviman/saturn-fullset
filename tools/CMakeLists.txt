@@ -1,13 +1,14 @@
 # Name:         CMakeLists.txt
 # Description:  The host tools the SDK's build runs on the PC: satdisc (the disc image and its cue),
-#               satasset (a source asset into C), satdsp (an SCU DSP program into C, #49), satsym (a
+#               satasset (a source asset into C), satdsp (an SCU DSP program into C, #49), satscsp (an SCSP DSP
+#               program into C, #1240), satsym (a
 #               program's symbol table for its crash screen), janus (the SDK's command line),
 #               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and, installed for a game's
 #               own programs, the disc image's sources (#918), the check that reads a disc back and the disc maker's sources
 #               (#1099). With SATURN_MODEL_EDITOR, satmodel, the model editor (#1049).
-# Version:      0.10.4
+# Version:      0.11.0
 # Created:      17-11-2026
-# Modified:     30-12-2026 (0.10.4: satasset's mesh_bake.c, #699);
+# Modified:     30-12-2026 (0.11.0: satscsp, #1240); 30-12-2026 (0.10.4: satasset's mesh_bake.c, #699);
 #               29-12-2026 (0.10.3: MSVC's runtime inside each tool, as the emulator satmodel links builds since f3ef7547, #1184);
 #               28-12-2026 (0.10.2: janus's picture.c, #1090), 28-12-2026 (0.10.1: on Windows the tools take paths outside the ANSI code page, utf8.manifest, #1094);
 #               27-12-2026 (0.10.0: share/janus/maker and check_disc.py installed, #1099);
@@ -129,6 +130,13 @@ endif()
 # satdsp assembles an SCU DSP program into the words scu_dsp_program_load takes, and disassembles them (#49).
 # dsp_dis.c is its own file: emu/ compiles it too, for the DSP's program in its dumps and its trace.
 add_executable(satdsp dsp/satdsp.c dsp/dsp_asm.c dsp/dsp_dis.c)
+
+# satscsp assembles a program of the SCSP's DSP, another chip, into the parts of scsp_dsp_program_t (#1240). Its
+# test is tools/tests/satscsp, which also builds it.
+add_executable(satscsp scsp_dsp/satscsp.c scsp_dsp/scsp_dsp_asm.c)
+if(NOT WIN32)
+	target_link_libraries(satscsp PRIVATE m)
+endif()
 
 # janus check and janus framecheck judge a frame with frame/framecheck.c (#658), the SDK's one frame check: stb_image
 # reads the PNGs, cJSON expected.json.
@@ -253,6 +261,7 @@ if(WIN32)
 			"satdisc|Makes a Saturn disc image and its cue"
 			"satasset|Turns pictures, sounds, models and fonts into a Saturn program's data"
 			"satdsp|Assembles the SCU DSP's programs"
+			"satscsp|Assembles the SCSP DSP's programs"
 			"satsym|A Saturn program's symbols, sizes and function order"
 			"satpack|Compresses files for a Saturn disc"
 			"satvideo|Encodes a video for Janus's libcodec"
@@ -272,7 +281,7 @@ endif()
 if(WIN32)
 	file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/rc/utf8.rc"
 		CONTENT "1 24 \"${CMAKE_CURRENT_SOURCE_DIR}/utf8.manifest\"\n" @ONLY)
-	foreach(_tool IN ITEMS satasset satdsp satsym satpack satvideo)
+	foreach(_tool IN ITEMS satasset satdsp satscsp satsym satpack satvideo)
 		if(MSVC)
 			target_sources(${_tool} PRIVATE utf8.manifest)
 		else()
@@ -288,11 +297,11 @@ endif()
 # instead of failing later on an asset the old satasset doesn't know.
 include(cmake/sources_stamp.cmake)
 saturn_sources_stamp(host_tools.sources ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.."
-	TARGETS satasset satdisc satdsp satsym janus janus_launcher satpack satvideo VALUES "sdk-version=${JANUS_SDK_VERSION}")
+	TARGETS satasset satdisc satdsp satscsp satsym janus janus_launcher satpack satvideo VALUES "sdk-version=${JANUS_SDK_VERSION}")
 
 # Into bin/ of the folder the SDK installs into (sdk/CMakeLists.txt), after the build:
 #   cmake --install build/tools --config Release --prefix <folder>
-install(TARGETS satdisc satasset satdsp satsym janus satpack satvideo RUNTIME DESTINATION bin)
+install(TARGETS satdisc satasset satdsp satscsp satsym janus satpack satvideo RUNTIME DESTINATION bin)
 install(TARGETS janus_launcher RUNTIME DESTINATION share/janus)
 install(FILES janus/janus_download.cmake DESTINATION share/janus/cmake)
 # The disc image's builder as sources, for a host program that makes a game's image on the player's computer (a disc

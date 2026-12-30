@@ -6,15 +6,16 @@
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49);
+#               saturn_add_scsp_program(): an SCSP DSP one (#1240);
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PROGRAMS: a disc with several programs, one started by another (#1138);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
 #               saturn_add_model_cost(): a disc that measures a model (#1048);
 #               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
-# Version:      0.55.0
+# Version:      0.56.0
 # Created:      17-11-2026
-# Modified:     30-12-2026 (0.55.0: an overlay waits for what makes the project's own headers, #1232); 30-12-2026 (0.54.0: an overlays' program has the same build id, and a test's assert of the repository the same __FILE__, at any path, #1228); 30-12-2026 (0.53.0: a mesh's textured faces with a character drawn for each, BAKE, BAKE_BEND and BAKE_DENSITY, #699); 29-12-2026 (0.52.0: an overlay that defines C++'s global operator new or delete doesn't link, #1219); 29-12-2026 (0.51.0: an overlay that defines what runs before a load doesn't link, #1218); 29-12-2026 (0.50.0: an overlay waits for the headers of its program's assets, #1217); 29-12-2026 (0.49.0: saturn_add_overlay's FUNCTION_ORDER, #703); 29-12-2026 (0.48.0: IP_CODE, an IP.BIN with none of libyaul's pieces, cheviman/saturn-bios#3); 29-12-2026 (0.47.0: FORMAT bones and its words, #1196); 29-12-2026 (0.46.0: the Saturn's buttons, saturn_add_button_art, #1191); 29-12-2026 (0.45.0: an overlay with its own gamemath, #1172); 29-12-2026 (0.44.1: an overlay of C or C++ and assembly, #1167); 29-12-2026 (0.44.0: ASSERTS, the libraries without their asserts' words or without the asserts, #1149); 29-12-2026 (0.43.0: an overlay's LIBRARIES, #1155); 28-12-2026 (0.42.0: PROGRAMS, a disc with several programs, and saturn_add_program's stacks, #1138); 28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     30-12-2026 (0.56.0: saturn_add_scsp_program, #1240); 30-12-2026 (0.55.0: an overlay waits for what makes the project's own headers, #1232); 30-12-2026 (0.54.0: an overlays' program has the same build id, and a test's assert of the repository the same __FILE__, at any path, #1228); 30-12-2026 (0.53.0: a mesh's textured faces with a character drawn for each, BAKE, BAKE_BEND and BAKE_DENSITY, #699); 29-12-2026 (0.52.0: an overlay that defines C++'s global operator new or delete doesn't link, #1219); 29-12-2026 (0.51.0: an overlay that defines what runs before a load doesn't link, #1218); 29-12-2026 (0.50.0: an overlay waits for the headers of its program's assets, #1217); 29-12-2026 (0.49.0: saturn_add_overlay's FUNCTION_ORDER, #703); 29-12-2026 (0.48.0: IP_CODE, an IP.BIN with none of libyaul's pieces, cheviman/saturn-bios#3); 29-12-2026 (0.47.0: FORMAT bones and its words, #1196); 29-12-2026 (0.46.0: the Saturn's buttons, saturn_add_button_art, #1191); 29-12-2026 (0.45.0: an overlay with its own gamemath, #1172); 29-12-2026 (0.44.1: an overlay of C or C++ and assembly, #1167); 29-12-2026 (0.44.0: ASSERTS, the libraries without their asserts' words or without the asserts, #1149); 29-12-2026 (0.43.0: an overlay's LIBRARIES, #1155); 28-12-2026 (0.42.0: PROGRAMS, a disc with several programs, and saturn_add_program's stacks, #1138); 28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -515,6 +516,15 @@
 # label's address as <SYMBOL>_<LABEL>, what scu_dsp_program_pc_set and a job's cpu_job_dsp_t.pc are given (#49). An
 # error in the source fails the build, naming the file and the line; changing the source assembles it again.
 #
+#   saturn_add_scsp_program(<name> <source.scsp>  # a program saturn_add_disc or saturn_add_program made, and
+#   	[NAME <symbol>])                  # the SCSP DSP program's source; default: the file's name without its extension
+#
+# satscsp assembles the source (tools/scsp_dsp/README.md has the language and what it refuses) and the program
+# includes "<symbol>.h": <symbol>_coef, _madrs and _steps, their counts, <SYMBOL>_RBL, the index of each named
+# coefficient and address, and <SYMBOL>_PROGRAM, a scsp_dsp_program_t's initializer for scsp_dsp_program_load (#1240):
+#   static const scsp_dsp_program_t echo = ECHO_PROGRAM;
+# An error in the source fails the build, naming the file and the line; changing the source assembles it again.
+#
 #   saturn_budget(<name>                  # a program saturn_add_disc or saturn_add_program made, and the most it may
 #   	<memory> <size>[K|M]...)          # take of each memory: a build over one fails, naming the memory, its budget
 #                                        # and the five biggest things in it (#692). K is 1024 bytes and M 1024 K.
@@ -952,8 +962,8 @@ function(_saturn_overlay_symbol region out_var)
 endfunction()
 
 # The program's overlays compile after what makes its headers. The headers of its calls (#1217): saturn_add_asset's
-# (and so saturn_add_button_art's), saturn_add_dsp_program's and, through saturn_add_disc, saturn_asset_file's, each of
-# which notes its header in the program's SATURN_PROGRAM_HEADERS. And the project's own (#1232): the program's sources
+# (and so saturn_add_button_art's), saturn_add_dsp_program's, saturn_add_scsp_program's and, through saturn_add_disc,
+# saturn_asset_file's, each of which notes its header in the program's SATURN_PROGRAM_HEADERS. And the project's own (#1232): the program's sources
 # that an add_custom_command makes, and the targets its add_dependencies() names. All of them may come after
 # saturn_add_disc, where the overlays' targets are made, so this runs when the program's folder ends (DEFER). The
 # dependency is a target's, not a source's: it holds in Makefiles too, where each header is made once, before the
@@ -2849,6 +2859,41 @@ function(saturn_add_dsp_program name source)
 		COMMAND "${SATURN_SATDSP}" asm "${_src}" "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h" ${arg_NAME}
 		DEPENDS "${_src}" "${SATURN_SATDSP}"
 		COMMENT "SCU DSP program ${arg_NAME} of ${name}"
+		VERBATIM)
+	target_sources(${name} PRIVATE "${_dir}/${arg_NAME}.c")
+	set_property(TARGET ${name} APPEND PROPERTY SATURN_PROGRAM_HEADERS "${_dir}/${arg_NAME}.h")
+	target_include_directories(${name} PRIVATE "${_dir}")
+endfunction()
+
+function(saturn_add_scsp_program name source)
+	cmake_parse_arguments(PARSE_ARGV 2 arg "" "NAME" "")
+	if(NOT TARGET ${name})
+		message(FATAL_ERROR "saturn_add_scsp_program(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
+	endif()
+	if(arg_UNPARSED_ARGUMENTS)
+		message(FATAL_ERROR "saturn_add_scsp_program(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
+	endif()
+	cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _src)
+	if(NOT arg_NAME)
+		get_filename_component(arg_NAME "${_src}" NAME_WE)
+	endif()
+	if(NOT arg_NAME MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
+		message(FATAL_ERROR "saturn_add_scsp_program(${name}): '${arg_NAME}' is not a C identifier; pass NAME")
+	endif()
+
+	find_program(SATURN_SATSCSP satscsp HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
+	if(NOT SATURN_SATSCSP)
+		message(FATAL_ERROR "satscsp not found: build the host tools first (tools/README.md) and pass "
+			"-DSATURN_HOST_TOOLS=<their build folder>")
+	endif()
+
+	# The generated files live in the program's own folder of the build, as its assets do.
+	set(_dir "${CMAKE_CURRENT_BINARY_DIR}/${name}.assets")
+	add_custom_command(OUTPUT "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
+		COMMAND "${SATURN_SATSCSP}" asm "${_src}" "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h" ${arg_NAME}
+		DEPENDS "${_src}" "${SATURN_SATSCSP}"
+		COMMENT "SCSP DSP program ${arg_NAME} of ${name}"
 		VERBATIM)
 	target_sources(${name} PRIVATE "${_dir}/${arg_NAME}.c")
 	set_property(TARGET ${name} APPEND PROPERTY SATURN_PROGRAM_HEADERS "${_dir}/${arg_NAME}.h")

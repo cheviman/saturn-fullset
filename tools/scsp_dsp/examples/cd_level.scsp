@@ -1,0 +1,65 @@
+; The CD's level meter of scsp_cd_level_start() (scsp_cd_level.c) for three bands, a time of 23 ms: 90 Hz of 64 Hz of
+; both channels, 1000 Hz of 700 of the left and 4000 Hz of 2000 of the right. scsp_cd_level.c's header says how the
+; sum of products gives an absolute value and a band.
+;
+; EFREG 0 the left's level, 1 the right's, 2 to 4 the bands'. MEMS 0 holds -1.0, which cd_level_load.scsp leaves.
+
+.keeps mems0
+
+.coef c_zero = 0
+.coef minus_one = -1
+.coef quarter = 0.25
+.coef half = 0.5
+.coef rest = 4092/4096		; 1 - a
+.coef mean = 4/4096		; a, a sample's part of the mean
+.coef mean_cut = -8/4096
+.coef mean_band = 8/4096
+.coef mean_band_cut = -16/4096
+.coef f0 = 53/4096		; 90 Hz: 2 sin(pi 90 / 44100)
+.coef q0 = 2913/4096		; 64 / 90
+.coef f1 = 583/4096		; 1000 Hz
+.coef q1 = 2867/4096		; 700 / 1000
+.coef f2 = 2303/4096		; 4000 Hz
+.coef q2 = 2048/4096		; 2000 / 4000
+
+; TEMP: a word is written at an even address and is at the odd one after it the next sample.
+mono = 0
+wave = 2
+cut = 4
+high = 6
+left_side = 72
+right_side = 74
+
+; The mean of the absolute value of what the step before computed, into TEMP level (before: level + 1) and EFREG n.
+; Its last step stays open for what comes next.
+.macro mean_of n, wave, coef, cut_coef, level, before
+temp[\wave] = out, acc = mems0 * minus_one + acc	; x + 1
+temp[cut] = out, acc = temp[\wave] * \coef		; c, held to 1; a x
+acc = temp[\before] * rest + acc			; + (1 - a) m
+acc = temp[cut] * \cut_coef + acc			; - 2 a c
+acc = mems0 * \cut_coef + acc				; + 2 a
+temp[\level] = out, efreg[\n] = out,
+.endm
+
+; A state-variable filter: low += f band; high = q in - low - q band; band += f high.
+.macro band n, sound, f, q, low, band, level, before
+acc = temp[\low + 1] * c_zero + temp[\low + 1]
+acc = temp[\band + 1] * \f + acc			; low
+temp[\low] = out, acc = temp[\band + 1] * \q + acc
+acc = temp[\sound] * \q - acc				; high
+temp[high] = out, acc = temp[\band + 1] * c_zero + temp[\band + 1]
+acc = temp[high] * \f + acc				; band
+mean_of \n, \band, mean_band, mean_band_cut, \level, \before
+.endm
+
+acc = exts0 * quarter
+acc = exts1 * quarter + acc
+temp[mono] = out, acc = exts0 * half
+temp[left_side] = out, acc = exts1 * half
+temp[right_side] = out, acc = exts0 * minus_one	; -x: |x| is the same
+mean_of 0, wave, mean, mean_cut, 8, 9
+acc = exts1 * minus_one
+mean_of 1, wave, mean, mean_cut, 10, 11
+band 2, mono, f0, q0, 32, 34, 12, 13
+band 3, left_side, f1, q1, 36, 38, 14, 15
+band 4, right_side, f2, q2, 40, 42, 16, 17

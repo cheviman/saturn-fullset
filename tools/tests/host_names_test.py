@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Name:         host_names_test.py
-Description:  The host tools on paths no ANSI code page writes (#1094): satasset, satdsp, satpack, satsym and satvideo
+Description:  The host tools on paths no ANSI code page writes (#1094): satasset, satdsp, satscsp, satpack, satsym and satvideo
               run under a folder named in Japanese with an 'ñ', and each gives the exit code, the messages and the files
               it gives under a plain folder. satdisc's own case is in satdisc_test.py.
 Version:      0.1.0
@@ -36,6 +36,7 @@ def inputs(d):
 	(d / "s.wav").write_bytes(b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " +
 		struct.pack("<IHHIIHH", 16, 1, 1, 44100, 88200, 2, 16) + b"data" + struct.pack("<I", len(pcm)) + pcm)
 	(d / "p.dsp").write_text("END\n", encoding="utf-8", newline="\n")
+	(d / "p.scsp").write_text("nop\n", encoding="utf-8", newline="\n")
 	# Not an ELF: satsym's answer tells a file it read from one it couldn't open.
 	(d / "a.elf").write_bytes(b"not an ELF " * 8)
 	(d / "v.raw").write_bytes(bytes(32 * 16 * 3 * 4))
@@ -46,6 +47,7 @@ def commands(d):
 	yield "satasset", "mesh", d / "m.obj", d / "m.c", d / "m.h", "m"
 	yield "satasset", "pcm", d / "s.wav", d / "s.c", d / "s.h", "s"
 	yield "satdsp", "bin", d / "p.dsp", d / "p.bin"
+	yield "satscsp", "asm", d / "p.scsp", d / "d.c", d / "d.h", "d"
 	yield "satpack", "lz4", d / "\u7d75.png", d / "o.lz4"
 	yield "satsym", "size", d / "a.elf"
 	yield "satvideo", "encode", d / "v.raw", d / "raw.svid", "--raw", "--size", "32x16", "--no-sound"

@@ -1,0 +1,17 @@
+; The echo of sdk/tests/dsp_effect/echo.h: what comes in by MIXS 0 goes out by EFREG 0, 1000 samples later, at an
+; eighth. The program changes the delay and the gain by their index in MADRS and COEF (ECHO_ADDRESS_DELAY,
+; ECHO_COEF_GAIN). -1 is a coefficient and 1 isn't: the input goes into the ring by -1.
+
+.coef one = -1
+.coef gain = -1/8
+.address write = 0
+.address delay = 1000
+
+acc = mixs0 * one
+ring[write] = out nofl
+nop
+read ring[delay] nofl
+nop
+mems0 = read
+acc = mems0 * gain
+efreg0 = out
