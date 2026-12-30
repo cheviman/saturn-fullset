@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.12.4
+Version:      0.12.5
 Created:      13-12-2026
-Modified:     30-12-2026 (0.12.4: the crash screen's silence, #1213);
+Modified:     30-12-2026 (0.12.5: the console's packers, #1259);
+              30-12-2026 (0.12.4: the crash screen's silence, #1213);
               30-12-2026 (0.12.3: ip_code.py, cheviman/saturn-bios#3);
               30-12-2026 (0.12.2: menu_rows's frame is looked for in the menu's folder, #1166);
               29-12-2026 (0.12.1: the buttons' art has two files more, #1216);
@@ -396,6 +397,9 @@ def checks(args):
 		Check("notices_halt --control (#1204)", [PY, "sdk/tests/notices_halt.py", f"{B}/sdk", "--control"] + emu, needs_bios=True),
 		# #1115: a folder's files found from memory; the script runs its control too.
 		Check("cd_index (#1115)", [PY, "sdk/tests/cd_index.py", f"{B}/sdk"] + emu, needs_bios=True),
+		# #1259: the console's packers give the PC's bytes, in the time they have; its control: a byte of each block changed.
+		Check("state_pack (#1259)", [PY, "sdk/tests/state_pack.py", f"{B}/sdk"] + emu, needs_bios=True),
+		Check("state_pack --control (#1259)", [PY, "sdk/tests/state_pack.py", f"{B}/sdk", "--control"] + emu, needs_bios=True),
 		Check("frame_comment_test (#690)", [PY, "sdk/tests/frame_comment_test.py", f"{B}/tools/janus{EXE}"]),
 		# #658, #860, #52: a project janus new makes from the install passes janus check, and its controls fail.
 		Check("janus_check (#658)", [PY, "sdk/tests/janus_check.py", str(args.install), str(emulator_ini(args))],

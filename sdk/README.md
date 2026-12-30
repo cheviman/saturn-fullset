@@ -7349,6 +7349,20 @@ cmake --build build/unpack --config Release
 ctest --test-dir build/unpack -C Release --output-on-failure
 ```
 
+libbcl's packers for the console, the state packer (`state_pack.h`) and `bcl_lz4_compress()` (#1259), are tested on the PC by
+[`tests/state_pack`](tests/state_pack): pieces of every shape there and back, every bit of a packed state changed, every
+cut and every room, and the LZ4 blocks through LZ4's own decoder. `state_pack.py` runs them on the emulator, on the master and on
+the slave, and holds the bytes to the PC's, has the PC unpack the console's, and asks for 128 KB of grids in under 5 s
+each way; its `--control` changes a byte of each block. `--install <folder>` builds the disc with an installed Janus:
+
+```
+cmake -S sdk/tests/state_pack -B build/state_pack
+cmake --build build/state_pack --config Release
+ctest --test-dir build/state_pack -C Release --output-on-failure
+python3 sdk/tests/state_pack.py build/sdk
+python3 sdk/tests/state_pack.py build/sdk --control
+```
+
 libmenu has one too ([`tests/libmenu`](tests/libmenu), #1166): a scripted pad over a list longer than its view, and
 the rows that the row callback is given at each step, scrolling at the edges and with the lit entry in the middle, with
 and without going around the ends; with it, the repeat of held buttons (`input_repeat_update`) and the debug text of a
