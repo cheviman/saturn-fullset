@@ -18909,3 +18909,16 @@ b5ec28f54 against 88c984285, both on saturn-chevoz f3ef7547, on Windows, with th
   with them (`spec/sgl/math.md`'s records). It is an error of SGL's, so it is an exception in libsgl, with angle 0,
   and gamemath still refuses a view with no yaw. The six rows of `sgl_math.py` that still differ need arithmetic that
   `spec/` says isn't found.
+
+### The checks that were always red, one by one (#1254 to #1256, #1258, 30-12-2026)
+
+- **`vdp1_timing.py --parts`** (#1258): the three repeats polled EDSR from the same point of a pass of their loop, so the least of
+  them could be a whole pass late, and which row went over the limit depended on where the code fell. Each repeat now starts
+  at another point: five placements of the loop fail without it and pass with it. The console hasn't run the new discs.
+- **`smpc_race.py`** was the test's fault: its 116 wrong answers on saturn-chevoz a9ed3799 came from a slave that saw a write the
+  master hadn't made yet. The slave's tail now aims past the INTBACK that the V-blank's handler sends.
+- **`cache_timing.py`'s `CACHED_S3` isn't the code's placement**: the native gives 1,426 to 1,428 ticks in every layout for the
+  console's 1,433 or 1,434, a quarter of a cycle a pass that it doesn't charge (cheviman/saturn-chevoz#75). It waits for
+  cheviman/saturn-chevoz#163's disc on the console, as `bus_timing.py` waits for its own.
+- **`satdisc_test.py`** reads the plain disc back with a reader of its own, and with xorriso too where there is one (#1255).
+- **`dual.py --console`** ends 77, neither passed nor failed, while the console's photo is of older lists (#1256).
