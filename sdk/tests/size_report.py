@@ -3,9 +3,10 @@
 Name:         size_report.py
 Description:  satsym size and saturn_budget (#692), against what others say of the same programs: the linker's map of
               two samples for each memory, the sources for an array and three pictures, and the disc's folder for its files.
-Version:      0.1.1
+Version:      0.1.2
 Created:      24-12-2026
-Modified:     30-12-2026 (0.1.1: a build with no ffmpeg has no video sample, and the check says so, as on GitHub)
+Modified:     30-12-2026 (0.1.2: nor has one with no 68000 toolchain, where CMake never looks for ffmpeg),
+              30-12-2026 (0.1.1: a build with no ffmpeg has no video sample, and the check says so, as on GitHub)
 Author:       Sebastian Toyos
 
 Its parts, each its own control:
@@ -197,11 +198,12 @@ def main():
 	out = base / "build"
 	try:
 		with buildtree.lock(build):
-			# samples/video isn't built where CMake found no ffmpeg (its CMakeLists.txt), as on GitHub's machines.
-			no_video = cache.get("SATURN_FFMPEG", "").endswith("NOTFOUND")
+			# samples/video isn't built where CMake found no ffmpeg (its CMakeLists.txt), nor without the 68000 toolchain, when
+			# sdk/CMakeLists.txt doesn't take its folder: GitHub's machines have neither.
+			no_video = cache.get("SATURN_FFMPEG", "NOTFOUND").endswith("NOTFOUND") or not (build / "samples/video/cmake_install.cmake").exists()
 			measured = [check_map(satsym, build, cmake, sample) for sample in SAMPLES if not (no_video and sample == "video")]
 		print("PASS map: " + ", ".join(measured) + ", the same as the link map's"
-			+ ("; video NOT MEASURED: it isn't built without ffmpeg" if no_video else ""))
+			+ ("; video NOT MEASURED: it isn't built without ffmpeg and the 68000 toolchain" if no_video else ""))
 
 		configure = [cmake, "-S", str(sdk / "tests" / "size_report"), "-B", str(out), "-G", cache["CMAKE_GENERATOR"],
 			"--toolchain", cache["CMAKE_TOOLCHAIN_FILE"], f"-DSATURN_SDK={sdk.as_posix()}",

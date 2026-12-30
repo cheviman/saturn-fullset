@@ -107,6 +107,7 @@ whether a console has shown it.
 | [`stream`](../samples/stream/README.md) | a sound longer than a slot |
 | [`music`](../samples/music/README.md) | music from the disc while the game runs |
 | [`effects`](../samples/effects/README.md) | sound effects kept as QOA, over music |
+| [`sound_place`](../samples/sound_place/README.md) | sounds that move round you in 3D |
 | [`video`](../samples/video/README.md) | a cutscene with its sound |
 | [`files`](../samples/files/README.md) | the files of the disc, in a menu |
 | [`programs`](../samples/programs/README.md) | two programs on a disc that start each other: a menu and a level |

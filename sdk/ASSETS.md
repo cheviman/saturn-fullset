@@ -134,6 +134,16 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/samples/pcm/tone16.wav` | made for this repository by `make_tones.py` (20696dc, #84) | CC0-1.0 |
 | `sdk/samples/pcm/tone8.wav` | made for this repository by `make_tones.py` (20696dc, #84) | CC0-1.0 |
 | `sdk/samples/player_disc/levels/first.txt` | made for this repository (#1099) | CC0-1.0 |
+| `sdk/samples/sound_place/drum.mtl` | made for this repository, a block (#1242) | CC0-1.0 |
+| `sdk/samples/sound_place/drum.obj` | made for this repository, a block (#1242) | CC0-1.0 |
+| `sdk/samples/sound_place/engine.mtl` | made for this repository, a block (#1242) | CC0-1.0 |
+| `sdk/samples/sound_place/engine.obj` | made for this repository, a block (#1242) | CC0-1.0 |
+| `sdk/samples/sound_place/listener.mtl` | made for this repository, a block (#1242) | CC0-1.0 |
+| `sdk/samples/sound_place/listener.obj` | made for this repository, a block (#1242) | CC0-1.0 |
+| `sdk/samples/sound_place/post.mtl` | made for this repository, a block (#1242) | CC0-1.0 |
+| `sdk/samples/sound_place/post.obj` | made for this repository, a block (#1242) | CC0-1.0 |
+| `sdk/samples/sound_place/siren.mtl` | made for this repository, a block (#1242) | CC0-1.0 |
+| `sdk/samples/sound_place/siren.obj` | made for this repository, a block (#1242) | CC0-1.0 |
 | `sdk/samples/stream/long8.wav` | made for this repository by `make_long.py` (1974464, #175) | CC0-1.0 |
 | `sdk/samples/tiles/big.png` | made for this repository (e1d10b9, #129) | CC0-1.0 |
 | `sdk/samples/tiles/plane.png` | made for this repository (e1d10b9, #129) | CC0-1.0 |
