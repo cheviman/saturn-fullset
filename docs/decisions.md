@@ -71,11 +71,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **What differs isn't the IP.BIN.** 12 of demo3d's 14 discs, which draw as fast as they can, differ in 8 to 46
     frames, and in 4 to 51 with SEGA's disc on that same BIOS and another CD drive (`--drive ode`). The three editors discs
     differ on saturn-bios with either IP.BIN alike: the same pictures in the same order, one of them held a frame
-    longer, 241 frames in. //? Why, in saturn-bios's `docs/first-state.md`.
+    longer. It is the moment within the frame that the program is entered at: with saturn-bios made to wait before it, at
+    7 of 12 waits every frame is the console's, and at the other 5 a picture is held longer at one place or another.
   - //? The hardware identifier and the manufacturer ID in the header stay as they were, in both. A console with
     saturn-bios in it isn't measured. The make route (`make-ip`) has no such option.
   - **The check is `sdk/tests/ip_code.py`**: 11 ok on Linux x64 and macOS arm64, whose IP.BINs are the same bytes, and the four
-    starts with Linux's disc on Windows. The CMake build on Windows isn't measured yet.
+    starts with Linux's disc on Windows. The build on Windows (GitHub's windows-2022, Janus 0.1.0's toolchain): the check
+    passes there too, and its three IP.BINs are byte for byte the ones Linux makes in the same run.
 - **The disc's region is `IP_AREAS`, and the build writes one area code per symbol, in the field's order**
   (25-11-2026, #39). Measured with the BIOS on the native emulator (the BIOS is the console's own code; the
   emulator gives it the area from the dump: Japan for the JP dumps, North America or Europe PAL for the US/EU one):
