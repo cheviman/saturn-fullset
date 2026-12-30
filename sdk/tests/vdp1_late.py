@@ -13,9 +13,9 @@ Description:  The VDP1 late disc's script (#1211): runs sdk/tests/vdp1_late's di
               - the two controls: vdp1_late_off fails the fields' check, and vdp1_late_bare, whose lists don't clear
                 themselves though the option is told they do, fails the pictures'.
               It prints the fields the runs of heavy lists back to back took, without and with the option.
-Version:      0.1.0
+Version:      0.1.1
 Created:      29-12-2026
-Modified:     29-12-2026
+Modified:     30-12-2026 (0.1.1: a folder of results for each console)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp1_late.py build/sdk/tests/vdp1_late [--lines 224|240] [emulator options]
@@ -151,13 +151,14 @@ def main(argv=None):
 	parser = argparse.ArgumentParser(description="The VDP1 late disc (#1211).")
 	parser.add_argument("build", help="the folder with vdp1_late.cue (build/sdk/tests/vdp1_late)")
 	parser.add_argument("--lines", type=int, choices=(224, 240), default=224)
-	parser.add_argument("--out", default=None, help="output folder (default: <build>/vdp1_late_out)")
+	parser.add_argument("--out", default=None, help="output folder (default: <build>/vdp1_late_out, with _<bios> after it with --bios)")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args(argv)
 
 	d = parse_header(pathlib.Path(__file__).resolve().parent / "vdp1_late" / "vdp1_late_test.h")
 	build = pathlib.Path(args.build)
-	out = pathlib.Path(args.out) if args.out else build / "vdp1_late_out"
+	# A folder for each console: the US and the PAL run are two checks that may run at once
+	out = pathlib.Path(args.out) if args.out else build / ("vdp1_late_out" + ("_" + pathlib.Path(args.bios).stem if args.bios else ""))
 	try:
 		run = framecheck.resolve_run(args)
 	except ValueError as e:
