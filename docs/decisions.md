@@ -18778,3 +18778,20 @@ b5ec28f54 against 88c984285, both on saturn-chevoz f3ef7547, on Windows, with th
   3D demo's render takes 3.5 % less on the master and 5.5 % less on the slave; with its code in an overlay, 4.1 % and 3.8 %.
 - The same functions in reversed or random order win about half of that, since the file also puts them together: a control
   that beats the linker's order is expected. `//?` The console's isn't measured.
+
+### The heavy test of round n37 (30-12-2026)
+
+303e88394 against 21d591bc6, both on saturn-chevoz 4f73fc5a, on Windows, with the builds and the checks on Linux and macOS.
+
+- **1,095 programs in both, 1,200 frames each**: 874 the same, 8 the same pictures at other frames, 213 with other pictures.
+  A picture of 128 of them was looked at (of the families that stop at an assert on purpose, one in nine): the registers of an assert's
+  screen, times a program prints, and controls whose fault depends on when the drawing is cut (`hires_auto`,
+  `demo3d_lists_stale`, `mic3d_dual_stale`, `rotation_camera_control_at_once`). No library draws anything else. 27 are new.
+- **What the test found and is mended here**: `dma_list.py`'s discs that link a copy of `scu_dma.c` didn't link, since they
+  were compiled without the asserts the library has (#1149); `vdp1_late.py`'s US and PAL runs wrote in one folder, and run at
+  once one read the other's pictures (#1211); `sdk/ASSETS.md` didn't list a model of a test (#1217); `size_report.py` failed
+  on a machine without ffmpeg (#692).
+- **`CACHED_S3` of `cache_timing.py` and `POLY64_MON` of `vdp1_timing.py --parts` are out by one tick** (2.070 cycles for
+  2.074, and 176 for a limit of 173, where the last round gave 168): the program's code falls elsewhere (#404).
+- **Failing as before**: `notify_lost.py` and `smpc_race.py`'s slave case (cheviman/saturn-chevoz#388), `bus_timing.py`
+  (cheviman/saturn-chevoz#349), 7 of `sgl_math.py`'s 30 rows, and `mic3d_dual`'s hashes of the console (#1174).
