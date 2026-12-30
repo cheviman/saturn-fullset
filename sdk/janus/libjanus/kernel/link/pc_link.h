@@ -93,8 +93,8 @@ typedef enum pc_link_receive {
 	/// character while the next comes, so nothing may keep the interrupts masked for longer than a character. Janus's own
 	/// V-blank-in handler runs at the SCI's highest level for up to 130 us, so pc_link_open() takes no rate faster than
 	/// 69,985 bit/s at 320 dots (74,574 at 352): 104,977 and above are by @ref PC_LINK_RECEIVE_POLL or
-	/// @ref PC_LINK_RECEIVE_DMA. A program whose own handlers take longer than a character still loses, and then asks for
-	/// a lower rate.
+	/// @ref PC_LINK_RECEIVE_DMA. A program whose own handlers, with what the DMA queue sends in the V blank, take longer
+	/// than a character still loses, and then asks for a lower rate.
 	PC_LINK_RECEIVE_INTERRUPT = 0,
 	/// In pc_link_poll() alone, for a program that does nothing but poll: once a command starts it stays there until the
 	/// command ends, with every interrupt masked, so it keeps up at the highest rate. No V-blank is handled meanwhile and

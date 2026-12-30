@@ -20,6 +20,10 @@
  *    The packed bytes: the range coder's, then SAVE_PACK_CHECK_BYTES of a check of every byte that went in (the
  *    32-bit FNV-1a of Fowler, Noll and Vo, public domain), big-endian. There is no header: the program says how
  *    many records there are and of what sizes, and adds a version of its own if it needs one.
+ *
+ *    Measured on the emulator (30-12-2026, sdk/tests/save_pack, not on the console): 1,822 records of 30 sizes, 196,533
+ *    bytes, pack into 11,093 in 0.80 s and unpack in 0.60 s with the work in work RAM, and in 1.4 to 1.6 s and 1.2 to
+ *    1.3 s with it in video memory.
  */
 
 #ifndef _JANUS_SAVE_PACK_H_
