@@ -4,10 +4,11 @@
  *               (#980), and its cut on the screen by the program's limit (#1124), render.c's own text in clip_types.h
  *               and clip_code.h, which the script takes from it. It reads a face a line and prints the corners left of
  *               it, or of each of its pieces. With "grid" it cuts every quad of a small grid and prints the most
- *               corners a cut left and made. With "textured" the faces it cuts are textured ones (#1134).
- * Version:      0.5.0
+ *               corners a cut left and made. With "textured" the faces it cuts are textured ones (#1134). Mode 5 gives the
+ *               quads a textured face's cut is drawn with (#1227).
+ * Version:      0.6.0
  * Created:      22-12-2026
- * Modified:     29-12-2026 (0.5.0: textured faces, #1134); 28-12-2026 (0.4.0: the limit an axis, and its cut's corners with their tables' entries; 0.3.0: the
+ * Modified:     30-12-2026 (0.6.0: the quads of a cut face, #1227); 29-12-2026 (0.5.0: textured faces, #1134); 28-12-2026 (0.4.0: the limit an axis, and its cut's corners with their tables' entries; 0.3.0: the
  *               limit the program sets, #1124)
  *               24-12-2026 (0.2.1: the face being cut is given, no longer the renderer's, #1014); 23-12-2026
  * Author:       Sebastian Toyos
@@ -44,6 +45,7 @@ typedef struct {
 #define __cold
 #define FIX16(x) ((fix16_t)((x) * 65536.0f))
 #define max(a, b) (((a) > (b)) ? (a) : (b))
+#define min(a, b) (((a) < (b)) ? (a) : (b))
 #define clamp(x, low, high) (((x) <= (low)) ? (low) : (((x) >= (high)) ? (high) : (x)))
 
 /* mic3d/types.h's, and render.h's */
@@ -72,6 +74,7 @@ typedef struct {
         } flags;
     } polygon;
     bool corners_colored;
+    bool cut_both;
     const texture_t *piece_texture;
 } pipeline_t;
 
@@ -235,7 +238,55 @@ _subdivide_piece_emit(pipeline_t *pipeline, uint32_t polygon_index,
     _corner_print(&lower[0].corner);
 }
 
+/* A quad of a cut face as render.c sends it on: its corners, A to D */
+static void
+_clip_piece_emit(pipeline_t *pipeline, uint32_t polygon_index,
+    const clip_corner_t * const *corners, const int16_vec2_t *screen_points,
+    const int16_t *z_values, const uint32_t *piece)
+{
+    (void)pipeline;
+    (void)polygon_index;
+    (void)screen_points;
+    (void)z_values;
+
+    for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+        _corner_print(corners[piece[k]]);
+    }
+}
+
 #include "clip_code.h"
+
+/* Mode 5: a textured face cut, its corners projected as
+ * _clip_corners_project does but in 32 bits held to 16, and the quads
+ * _clip_fan_emit draws it with */
+static void
+_fan_line(const clip_corner_t *face)
+{
+    clip_corner_t made[CLIP_MADE_MAX];
+    const clip_corner_t *corners[CLIP_CORNERS_MAX] = {
+        &face[0], &face[1], &face[2], &face[3]
+    };
+    int16_vec2_t screen_points[CLIP_CORNERS_MAX];
+    const int16_t z_values[CLIP_CORNERS_MAX] = { 0 };
+
+    const uint32_t count = _clip_corners_cut(&_pipeline, corners, made);
+
+    for (uint32_t i = 0; i < count; i++) {
+        const fix16_vec3_t * const point = &corners[i]->point;
+        const fix16_t scale = (_render.camera_type == CAMERA_TYPE_PERSPECTIVE)
+            ? fix16_div(_render.screen_distance, -point->z)
+            : _render.ortho_size;
+
+        screen_points[i].x = (int16_t)clamp(
+            ((int64_t)scale * point->x) >> 32, INT16_MIN, INT16_MAX);
+        screen_points[i].y = (int16_t)clamp(
+            ((int64_t)-scale * point->y) >> 32, INT16_MIN, INT16_MAX);
+    }
+
+    printf("%d", _pipeline.cut_both);
+    _clip_fan_emit(&_pipeline, 0, corners, screen_points, z_values, count);
+    printf("\n");
+}
 
 static void
 _inner_line(int guard_x, int guard_y, int control, int draw_mode,
@@ -336,7 +387,9 @@ _inner_grid(void)
 /* A line: mode, three numbers, then each corner's x, y, z and three channels.
  * Mode 0 cuts by the planes, 1 calls the 64-bit cut itself, both with the
  * camera (0 perspective, 1 orthographic), near, and the view distance or the
- * orthographic size (raw fix16); mode 2 cuts into pieces, with columns, rows
+ * orthographic size (raw fix16); mode 5 as 0, with "textured", gives 1 when
+ * both the near plane and a guard cut it and then the quads it is drawn with;
+ * mode 2 cuts into pieces, with columns, rows
  * and 0; mode 3 cuts by the program's limit, with the limit on x, the limit on
  * y, and CMDCTRL with CMDPMOD over it, x and y the screen point and the channels
  * a Gouraud table's, 0 to 31: -2 when no corner is past it and -1 when the quad
@@ -406,6 +459,7 @@ main(int argc, char **argv)
             face[k].point.y = v[1];
             face[k].point.z = v[2];
             memcpy(face[k].channels, &v[3], sizeof(face[k].channels));
+            face[k].sides = CORNER_SIDES(k);
         }
 
         if (mode == 2) {
@@ -432,6 +486,12 @@ main(int argc, char **argv)
 
         _perspective_update();
         _orthographic_update();
+
+        if (mode == 5) {
+            _fan_line(face);
+
+            continue;
+        }
 
         clip_corner_t made[CLIP_MADE_MAX];
         const clip_corner_t *corners[CLIP_CORNERS_MAX] = {
