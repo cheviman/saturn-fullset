@@ -4836,8 +4836,9 @@ python3 sdk/tests/function_order.py build/sdk samples/demo3d/demo3d_lists_master
     --frame 1600 --out game.order
 ```
 
-It runs the disc on the native to each frame, traces what the master reads for about a field, and has `satsym order`
-([`tools/README.md`](../tools/README.md)) try orders on a simulated cache. The file is a list of names for ld, and
+It runs the disc on the native to each frame, traces what each SH-2 reads for the same time (some 3 fields), and has
+`satsym order` ([`tools/README.md`](../tools/README.md)) try orders on a simulated cache for each, to make the sum of their
+misses least. The file is a list of names for ld, and
 goes in the program's `saturn_add_disc`:
 
 ```cmake
@@ -4862,7 +4863,13 @@ pictures or command lists in every one:
 | benchmark, `mixed` | 9.096, 8.952 to 9.177 | 8.803, 8.784 to 8.842 | 3.3 % less, 8 of 8 |
 | demo3d, the master alone (means) | 9.490, 9.377 to 9.843 | 9.274, 9.268 to 9.278 | 2.3 % less, 8 of 8 |
 
-//? The console's: not measured. Only the master is traced: a slave's functions go where its master's put them.
+`--slave-weight 4` (or `--master-weight`) says which CPU the frame waits for. A disc that waits for a pad takes
+`--input <steps.json>`, the frame checks' file. An overlay's functions have an order of their own: `--overlay NAME
+race.order`, and `saturn_add_overlay(game NAME ... FUNCTION_ORDER race.order)`. `tests/function_order_check.py` measures
+it in runs: in the 3D demo the render takes 3.5 % less on the master and 5.5 % less on the slave; with all of it in an
+overlay, 4.1 % and 3.8 %. The same functions in any other order win about half of that, since the file puts them together.
+
+//? The console's: not measured.
 
 ### Profiling zones
 
@@ -6623,7 +6630,9 @@ A program declares its overlays before it, with
 `saturn_add_overlay(<program> <NAME> SOURCES <files>... [LIBRARIES <names>...] [REGION <region>])`, and their
 region on `saturn_add_disc(<program> ... OVERLAY_REGION HIGH|LOW <size>)`, which `saturn_add_program` takes too. NAME
 is 1 to 8 of A-Z, 0-9 and _, the disc's file names at ISO 9660 level 1, and a program has 255 overlays at most. The
-sources are C, C++ or assembly, and compile with the program's options, definitions and include folders.
+sources are C, C++ or assembly, and compile with the program's options, definitions and include folders. They may include
+the headers of the program's assets. What the whole program has once, `main`, `user_init()`, `malloc` and C++'s global
+`operator new` and `delete` among it, goes in the program: the build stops an overlay that defines it (`<mm/overlay.h>`).
 
 In C++ (#1058) ld keeps one copy in the whole program of each inline function, template, inline variable and virtual
 table that several files use (COMDAT groups), and an overlay's could be the one the resident code's calls go to. So the

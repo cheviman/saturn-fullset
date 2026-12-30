@@ -13,6 +13,11 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **A list that ends just after V-blank-in can be shown in that blank** (`vdp1_sync_late_set()`, #1211): in the variable
+  mode its frame buffer change goes in the same V blank without the erase, and the next list's covering polygon grows to the
+  whole screen, instead of waiting a field. `vdp1_sync_change_blank_get()` counts them. Off by default.
+- **`FUNCTION_ORDER` reaches the slave and the overlays** (#703): `function_order.py` traces both SH-2s and takes a pad's
+  input file, and `saturn_add_overlay` has a `FUNCTION_ORDER` of its own.
 - **A stop from anywhere** (`notice_halt()`, `layer2d/notice.h`, #1204): takes the machine as it is, from an interrupt's
   handler too: the slave SH-2 and the sound off, the SCU's DMA ended, and the text written by this CPU alone, over the
   notices' background or over the program's last picture, darker.
@@ -747,6 +752,11 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Changed
 
+- **By interrupt the PC link takes no rate above 69,985 bit/s** (74,574 at 352 dots, #1215): `pc_link_open()` gives
+  `PC_LINK_ERROR_RATE`. Above it the V-blank-in's handler lost characters, more or fewer by where the code fell. Polling and
+  DMA take every rate.
+- **`codec_qoa_pool_replace()` waits for the decoding's job while the release runs** (#1212): 1.4 to 2.3 ms less in a pool
+  with beginnings. Its header says why the new sound can still be a frame later than with room elsewhere.
 - **`math3d_view_distance_calc()` takes every bit of the angle** (#1210), and `render_perspective_set()` with it: within
   0.01 % of the exact distance, where it moved in steps of up to 32 dots. An angle whose half is on an entry of the sine
   table, as 90 degrees, gives what it gave; 60 degrees on 352 dots gives 304.83 in place of 306.29.
@@ -940,6 +950,16 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **The crash screen is silent** (#1213): an exception's screen and an assert's stop the sound CPU and mute the SCSP, so a
+  looped sound or a stream's last block no longer rings while the screen is up.
+- **satasset: a COLLADA node that mirrors gives its faces with their front out** (a negative scale on one or three axes,
+  #1214), as a glTF's.
+- **An overlay that includes its program's assets builds from clean** (#1217): it waits for the headers of
+  `saturn_add_asset`, `saturn_add_button_art`, `saturn_add_dsp_program` and `saturn_asset_file`.
+- **An overlay that defines what the whole program has once no longer links** (#1218, #1219): `main`, `user_init()`,
+  `user_early_init()`, `sys_start`, `malloc`'s family, `read`, `write`, `close`, the standard streams, `watch.h`'s hooks and
+  C++'s global `operator new` and `delete`. It replaced the program's, or crashed it at its start, with no word. A class's own
+  operators aren't affected.
 - **libsgl writes the VDP1's frame buffer change as SGL does** (#1206), by SynchConst, SynchCount, the TV mode and the
   dynamic frame: a program at 30 or 20 frames a second no longer has a long list cut at every field, and
   `slDynamicFrame()` works. `vdp_frame` has it as options: `change`, `change_interlaced` and `vdp_frame_change_wait()`.

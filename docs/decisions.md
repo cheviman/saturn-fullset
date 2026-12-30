@@ -18681,6 +18681,8 @@ word for word at no more cycles.
   watched the slot's memory accesses end.
 - Not chosen: a shorter hold in `codec_qoa_pool_stop()`. The program would still ask again, and a shorter time has no bound
   for the driver's queue unless it is read.
+- With beginnings, the sound that takes a room is keyed on up to a frame later: its job writes as it decodes, so it is
+  posted after the release (6.9 ms) and takes 12.7 ms. Not done: the beginning held in work RAM meanwhile (#1212).
 
 ### A background read past the disc's end is refused by the TOC's lead-out (#1179, 29-12-2026)
 
@@ -18757,3 +18759,20 @@ b5ec28f54 against 88c984285, both on saturn-chevoz f3ef7547, on Windows, with th
 - **Not run**: `jo_engine.py` (its recordings) and `scu_dma_hold.py` (its disc isn't built by default).
 - **Several checks that build Janus by itself can't run at once in one tree**: they share its stage folder. Run one after
   another, they pass.
+
+### A list that ends in the V blank can change in it, without the erase (#1211, 29-12-2026)
+
+- The console takes FCM and FCT anywhere in the V blank (#604) and looks at VBE in its first line (#977). With
+  `vdp1_sync_late_set()` Janus asks for such a change without VBE and grows the next list's covering polygon to the
+  whole screen (#1034: no change without its erase unless the next list clears). The write is asked while two lines of
+  the blank are left, the current one counted: 37 lines after V-blank-in at 224 on NTSC, 21 at 240, 87 and 71 on PAL.
+  `//?` Only 224 on NTSC is measured.
+- The idea is johnMorgan42's Outrunners-Saturn's; its code has no licence and wasn't read.
+- Not chosen: on by default. The next list pays some 2.7 ms on the emulator for the clearing.
+
+### One order of the functions serves both SH-2s (#703, 29-12-2026)
+
+- A function has one address, so what is made least is the sum of both CPUs' misses, each by its weight. On the emulator, the
+  3D demo's render takes 3.5 % less on the master and 5.5 % less on the slave; with its code in an overlay, 4.1 % and 3.8 %.
+- The same functions in reversed or random order win about half of that, since the file also puts them together: a control
+  that beats the linker's order is expected. `//?` The console's isn't measured.

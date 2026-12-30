@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.12.3
+Version:      0.12.4
 Created:      13-12-2026
-Modified:     30-12-2026 (0.12.3: ip_code.py, cheviman/saturn-bios#3);
+Modified:     30-12-2026 (0.12.4: the crash screen's silence, #1213);
+              30-12-2026 (0.12.3: ip_code.py, cheviman/saturn-bios#3);
               30-12-2026 (0.12.2: menu_rows's frame is looked for in the menu's folder, #1166);
               29-12-2026 (0.12.1: the buttons' art has two files more, #1216);
               29-12-2026 (0.12.0: the lid, #1205, the watch, #1203, malloc's rule, #1202, and notice_halt, #1204);
@@ -347,6 +348,8 @@ def checks(args):
 		Check("cd_read_blank (#1207)", [PY, "sdk/tests/cd_read_blank.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("cd_lid (#1205)", [PY, "sdk/tests/cd_lid.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("watch (#1203)", [PY, "sdk/tests/watch.py", f"{B}/sdk"] + emu, needs_bios=True),
+		Check("crash_sound (#1213)", [PY, "sdk/tests/crash_sound.py", f"{B}/sdk"] + emu, needs_bios=True),
+		Check("crash_sound --control (#1213)", [PY, "sdk/tests/crash_sound.py", f"{B}/sdk", "--control"] + emu, needs_bios=True),
 		Check("malloc_rule (#1202)", [PY, "sdk/tests/malloc_rule.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("malloc_rule --control norule (#1202)", [PY, "sdk/tests/malloc_rule.py", f"{B}/sdk", "--control", "norule"] + emu, needs_bios=True),
 		Check("cpu_dual_restart (#1089)", [PY, "sdk/tests/cpu_dual_restart.py", f"{B}/sdk/tests/cpu_dual_restart"] + emu,
