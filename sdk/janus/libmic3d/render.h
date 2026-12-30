@@ -42,6 +42,10 @@
 /* Bit 0, half of the background: shadow and half-transparency, which work with
  * what the frame buffer has (the same section) */
 #define PMOD_HALF_BACKGROUND 0x0001
+/* Bit 1, half of the original graphic: half-luminance, and with bit 0
+ * half-transparency. Bit 15, MSB ON (the same section, and §6.3 CMDPMOD) */
+#define PMOD_HALF_ORIGINAL 0x0002
+#define PMOD_MSB_ON        0x8000
 
 /* CMDPMOD bit 11, Pclp: the VDP1 doesn't work out whether the part needs
  * clipping (VDP1 User's Manual ST-013-R3, §6.3 CMDPMOD) */

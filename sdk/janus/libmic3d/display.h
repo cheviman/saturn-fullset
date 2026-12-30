@@ -70,19 +70,20 @@ void __display_fill(display_t *display);
 // CMDCTRL's command, bits 3-0 (command_type_t).
 #define CTRL_COMMAND_MASK	0x000F
 
-#ifdef DEBUG
-// Stops on an assert when the frame buffer the program set (vdp1_env_set) isn't the mode's.
-void __display_env_check(const display_t *display);
-
-// CMDPMOD (VDP1 User's Manual ST-013-R3, section 6.3, pp. 89-97): the colour mode (bits 5-3), 5 the RGB one, and
-// the colour calculation (bits 2-0), whose bit 2 is Gouraud shading. CMDCTRL's command (bits 3-0): up to 3 it has a
-// character, so bit 2 is clear. CMDCOLR of a part with none: an RGB colour has its MSB on.
+// CMDPMOD (VDP1 User's Manual ST-013-R3, section 6.3, pp. 89-97): the colour mode (bits 5-3), 1 a lookup table and 5
+// the RGB one, and the colour calculation (bits 2-0), whose bit 2 is Gouraud shading. CMDCTRL's command (bits 3-0): up
+// to 3 it has a character, so bit 2 is clear. CMDCOLR of a part with none: an RGB colour has its MSB on.
 #define PMOD_COLOR_MODE_MASK	0x0038
 #define PMOD_COLOR_MODE_RGB	0x0028
+#define PMOD_COLOR_MODE_LOOKUP	0x0008
 #define PMOD_CALCULATION_MASK	0x0007
 #define PMOD_CALCULATION_GOURAUD 0x0004
 #define CTRL_COMMAND_CHARACTER_LAST 3
 #define COLR_RGB		0x8000
+
+#ifdef DEBUG
+// Stops on an assert when the frame buffer the program set (vdp1_env_set) isn't the mode's.
+void __display_env_check(const display_t *display);
 
 // Stops on an assert that names what a command asks of an 8-bit frame buffer that it can't draw.
 void __display_byte_dots_refuse(uint32_t control_mode, uint32_t color) __noreturn;
