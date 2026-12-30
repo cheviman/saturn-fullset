@@ -18734,3 +18734,26 @@ word for word at no more cycles.
 - Sine and cosine of half the angle are taken between two entries, with the divisions there were: at most 0.080 dots out on
   320 for all 18,206 angles. A longer division gave 0.041, and changed what the angles on an entry give, 90 degrees among
   them.
+
+### The heavy test of rounds n34, n35 and n36 (30-12-2026)
+
+b5ec28f54 against 88c984285, both on saturn-chevoz f3ef7547, on Windows, with the builds and the checks on Linux and macOS.
+
+- **996 programs in both, 1,200 frames each**: 758 the same, 20 the same pictures at other frames, 218 with other pictures.
+  The ones whose drawing changes were looked at, and a sample of the rest, which are the registers of an assert's screen and
+  times a program prints. The drawing changes on purpose in `demo3d` and libmic3d's scenes at angles other than 90 degrees
+  (#1210), and in `mic3d_dual`, whose four panels are now drawn (#1174): its hashes of the console wait for another run there.
+- **`vdp1_unread_put` takes 19 to 22 ticks where it took 10 to 12**: the DMA's checks (#1154), which a program without the
+  libraries' asserts doesn't have.
+- **A textured face cut by the near plane and a guard has its character slanted** (`mic3d_room`, 26 frames, #1227). Before
+  #1134 it was a quarter turn round there, which its chequerboard hid.
+- **What the test found and is mended here**: an overlay with gamemath didn't build with CMake 3.28 and 3.31 (`cmake -P` sets no
+  policies, #1172); a program without asserts linked one (#1154); and five tests judged wrong (`sgl_synch_fbcr`,
+  `srl_link`, `zone_cost`'s control, `menu_rows`' path, `demo3d`'s picture).
+- **The emulator's, not Janus's**: `notify_lost.py` and `smpc_race.py`'s slave case fail on f3ef7547 and pass, with the same
+  discs, on a9ed3799 (cheviman/saturn-chevoz#388). The pin moves to f3ef7547 all the same: without it a frame buffer change is
+  lost by the emulator's own lump of waits (#1184). `bus_timing.py` fails on both (cheviman/saturn-chevoz#349).
+- **The games, 45 frames on a9ed3799 and on f3ef7547**: 40 the same, 5 a right picture of another moment.
+- **Not run**: `jo_engine.py` (its recordings) and `scu_dma_hold.py` (its disc isn't built by default).
+- **Several checks that build Janus by itself can't run at once in one tree**: they share its stage folder. Run one after
+  another, they pass.
