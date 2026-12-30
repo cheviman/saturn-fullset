@@ -3,9 +3,10 @@ Name:         qoa_pool.py
 Description:  Sound effects kept as QOA and decoded into a pool of sound RAM (#1096, codec/qoa_pool.h), on the native
               emulator: makes eight sounds, builds sdk/tests/qoa_pool with them from a reference build of the sdk, runs its
               discs with --audio and --sci-out, and holds what comes out against the decoded files, sample by sample.
-Version:      0.6.0
+Version:      0.6.1
 Created:      27-12-2026
-Modified:     29-12-2026 (0.6.0: the discs that change the slices of each update, #1225);
+Modified:     30-12-2026 (0.6.1: a sound that begins over a release is told as that, whatever its first outputs, #1221);
+              29-12-2026 (0.6.0: the discs that change the slices of each update, #1225);
               29-12-2026 (0.5.2: replace.c's old sound heard for 9 frames, not 6, in the disc with beginnings, #1175);
               29-12-2026 (0.5.1: two channels that lose a slot, #1194);
               29-12-2026 (0.5.0: replace.c's discs, a play in the place of a slot's sound, #1175);
@@ -308,6 +309,10 @@ def release_check(sides, old, new):
 		return "the old sound", "it isn't heard up to a key off"
 	if begin is None:
 		return "the new sound", "it isn't heard from its first sample"
+	# Before the loudness of each output: over a release what is heard is the two sounds, so any of them may be louder.
+	gap = begin - off
+	if gap < RELEASE_OUTPUTS:
+		return "the release", f"the new sound began {gap} outputs after the key off, over it"
 	at = place(sides, (old, []), pieces(sides)[0][0], 1)
 	for n in range(off, begin):
 		value = abs(sides[0][n])
@@ -316,9 +321,6 @@ def release_check(sides, old, new):
 			return "the release", f"output {n - off} after the key off is louder than what the old sound had there"
 		if n >= off + RELEASE_OUTPUTS and value > NEAR:
 			return "the release", f"still heard {n - off} outputs after the key off"
-	gap = begin - off
-	if gap < RELEASE_OUTPUTS:
-		return "the release", f"the new sound began {gap} outputs after the key off, over it"
 	return f"the new sound {gap} outputs ({gap / 44.1:.1f} ms) after the key off", None
 
 
