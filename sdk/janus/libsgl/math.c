@@ -2,13 +2,14 @@
  *    Name:         math.c
  *    Description:  SGL's math module (#18): the matrix stack, the transforms and the point and vector
  *                  products, from spec/sgl/math.md, over gamemath's fix16_mat43_stack_t (#569)
- *    Version:      0.4.1
+ *    Version:      0.4.2
  *    Created:      28-11-2026
  *    Modified:     08-12-2026 (0.2.0: the stack and its products are gamemath's, #569; 0.3.0: the sine is
  *                  gamemath's with SGL's exceptions over it, #576)
  *                  09-12-2026 (0.4.0: the layout, the stack's start, slRotAX, slInversMatrix and slLookAt are
  *                  gamemath's, with SGL's choices passed and slInversMatrix's translation an exception, #585;
  *                  0.4.1: the products floored apart a choice, Sebas's ruling, #585)
+ *                  30-12-2026 (0.4.2: slLookAt straight up or down gives SGL's view, #1254)
  *    Author:       Sebastian Toyos
  *
  *    The conventions are math_internal.h's. What math.md doesn't settle is //? at its place, with its issue:
@@ -19,12 +20,14 @@
  *    level, its sine at 32768 steps (fix16_sincos_trunc_step), and each product floored on its own in slRotAX and
  *    slInversMatrix (FIX16_MAT43_SUM_PRODUCTS_16_16: a choice by Sebas's ruling of 09-12-2026, as #577's
  *    SPRITE_TURN_CORNERS_SIDES_16_16 was). Where SGL is wrong, libsgl keeps SGL's value over the call,
- *    marked `SGL exception:` and counted: the sine's and cosine's steps (#576) and slInversMatrix's translation.
+ *    marked `SGL exception:` and counted: the sine's and cosine's steps (#576), slInversMatrix's translation and
+ *    slLookAt's view straight up or down.
  *    slTransposeMatrix's cleared translation and the address slCalcPoint returns are SGL's interface, two calls
  *    and a return.
  */
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include <gamemath/fix16/fix16_mat43_affine.h>
 #include <gamemath/fix16/fix16_mat43_stack.h>
@@ -411,6 +414,37 @@ slCalcVector(FIXED *src, FIXED *dst)
 	return (FIXED)(uintptr_t)dst;
 }
 
+/* SGL exception: straight up or down (H = 0) SGL's two quotients of 0 by 0 come out cy = 7FFFFFFF and sy =
+ * 80000001, and its view is math.md's formula with them (cp = 0, sp = 1 or -1): all 24 words of the two such views
+ * of records/slLookAt.txt, and case 4's translation. gamemath refuses a view with no yaw, which stays right for ours.
+ * //? Measured with angle 0 and on a unit matrix only (#1254): with an angle the matrix stays. */
+#define SGL_LOOKAT_VERTICAL_COS_YAW	((fix16_t)INT32_MAX)
+#define SGL_LOOKAT_VERTICAL_SIN_YAW	((fix16_t)-INT32_MAX)
+
+static void
+_look_vertical(const fix16_vec3_t *from, fix16_t sin_pitch)
+{
+	fix16_mat43_t * const m = _sgl_current();
+	const fix16_vec3_t back = { -from->x, -from->y, -from->z };
+	fix16_mat43_t view;
+
+	/* gamemath's view (fix16_mat43_affine.h): rows x = (cy, 0, -sy), y = (-sy sp, cp, -cy sp) and z = (sy cp, sp,
+	 * cy cp). */
+	view.rotation.row[0].x = SGL_LOOKAT_VERTICAL_COS_YAW;
+	view.rotation.row[0].y = 0;
+	view.rotation.row[0].z = -SGL_LOOKAT_VERTICAL_SIN_YAW;
+	view.rotation.row[1].x = fix16_mul(-SGL_LOOKAT_VERTICAL_SIN_YAW, sin_pitch);
+	view.rotation.row[1].y = 0;
+	view.rotation.row[1].z = fix16_mul(-SGL_LOOKAT_VERTICAL_COS_YAW, sin_pitch);
+	view.rotation.row[2].x = 0;
+	view.rotation.row[2].y = sin_pitch;
+	view.rotation.row[2].z = 0;
+	fix16_vec3_zero(&view.translation);
+
+	fix16_mat43_inplace_mul(m, &view);
+	fix16_mat43_inplace_translate(m, &back);
+}
+
 /* slLookAt (math.md, #256) is gamemath's look-at with SGL's sine: with d = target - camera, H and L the integer
  * roots of the 64-bit sums of the squares of (dx, dz) and of (dx, dy, dz), cy = trunc(dz 2^16 / H), sy = trunc(dx
  * 2^16 / H), cp = trunc(H 2^16 / L), sp = trunc(dy 2^16 / L), the view is rows (cy, f(-sy sp), f(sy cp)), (0, cp,
@@ -428,9 +462,12 @@ slLookAt(FIXED *cam, FIXED *target, ANGLE angle)
 
 	/* //? The turn by the angle misses the last bit in 58 of math.md's 258 turned words, and SGL's root is one or
 	 * two below floor(sqrt) for directions under a unit (#256): neither SGL rule is found, so neither is an
-	 * exception here. //? The view straight up or down (H = 0), whose words are SGL's overflow (7FFFFFFF and
-	 * 80000001, records/slLookAt.txt), isn't derived (#256): gamemath refuses a view with no yaw and the current
-	 * matrix stays, as before. //? A direction of 32768.0 or more, which gamemath refuses too, is not measured. */
+	 * exception here. //? A direction of 32768.0 or more, which gamemath refuses too, is not measured. */
+	if (angle == 0 && from.x == to.x && from.z == to.z && from.y != to.y) {
+		_look_vertical(&from, (to.y > from.y) ? FIX16(1.0) : FIX16(-1.0));
+		return;
+	}
+
 	_sgl_sincos(angle, &s, &c);
 	(void)fix16_mat43_inplace_lookat_sincos(_sgl_current(), &from, &to, s, c);
 }
