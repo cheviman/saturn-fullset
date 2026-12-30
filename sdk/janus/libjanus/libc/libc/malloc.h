@@ -2,9 +2,10 @@
  *    Name:         malloc.h
  *    Description:  Janus's <malloc.h>: memalign, and the C library's allocator through <stdlib.h>; only what
  *                  Janus's libc defines (#334)
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      29-11-2026
- *    Modified:     18-12-2026 (0.1.1: examples under ### Example, which clangd's hover shows as a title, #867);
+ *    Modified:     30-12-2026 (0.1.2: errno ENOMEM, #1231),
+ *                  18-12-2026 (0.1.1: examples under ### Example, which clangd's hover shows as a title, #867);
  *                  29-11-2026
  *    Author:       Sebastian Toyos
  *
@@ -44,7 +45,8 @@
 __BEGIN_DECLS
 
 /* A block of __size bytes whose address is a multiple of __alignment, from malloc's heap (TLSF's tlsf_memalign,
- * through kernel/mm/internal.c); free gives it back, and NULL says no such block is free. __alignment must be a
+ * through kernel/mm/internal.c); free gives it back, and NULL says no such block is free, with errno ENOMEM, as
+ * malloc's, calloc's and realloc's NULLs do (#1231; a request of 0 bytes gives NULL and leaves errno). __alignment must be a
  * power of two: for any other value but 0 TLSF's align_up asserts (libjanus keeps its asserts in Release,
  * -DDEBUG), and with NDEBUG its arithmetic is wrong. aligned_alloc checks its alignment and gives NULL for one
  * that isn't a power of two. The attributes are picolibc's for its own memalign (__alloc_size(2): the block's
@@ -56,7 +58,7 @@ __BEGIN_DECLS
 /// @details __alignment must be a power of two; any other value but 0 fails an assert in TLSF.
 /// @param __alignment Alignment in bytes; must be a power of two.
 /// @param __size Number of bytes to allocate.
-/// @return Pointer to the allocated block, or NULL if no block of that size and alignment is free.
+/// @return Pointer to the allocated block, or NULL if no block of that size and alignment is free (errno ENOMEM).
 ///
 /// ### Example
 /// @code{.c}

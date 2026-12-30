@@ -2,9 +2,10 @@
  *    Name:         dram_cart_heap.h
  *    Description:  The RAM cartridge's allocator (#388): malloc's four calls for the cartridge dram_cart_init found,
  *                  a heap of its own as low work RAM's is (mm/lwram.h).
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      02-12-2026
- *    Modified:     26-12-2026 (0.2.0: dram_cart_heap_saroo_add, #1062);
+ *    Modified:     30-12-2026 (0.2.1: errno ENOMEM, #1231);
+ *                  26-12-2026 (0.2.0: dram_cart_heap_saroo_add, #1062);
  *                  18-12-2026 (0.1.1: an example for every function, #44);
  *                  02-12-2026
  *    Author:       Sebastian Toyos
@@ -29,7 +30,8 @@ __BEGIN_DECLS
 
 // The heap is a TLSF pool over the whole cartridge, from dram_cart_area_get for dram_cart_size_get's bytes (1 or 4
 // MB), made on the first call once dram_cart_init found a cartridge. Before that, or with none, every call gives
-// NULL and dram_cart_heap_present gives false. So a program that calls them gives the cartridge to the heap and
+// NULL and dram_cart_heap_present gives false. A NULL for lack of memory, from a full heap or none, sets errno to
+// ENOMEM (#1231). So a program that calls them gives the cartridge to the heap and
 // places nothing there by address; one that never calls them finds it as dram_cart_init left it. Its blocks are in
 // mm_stats_walk, as MM_STATS_TYPE_DRAM_CART. dram_cart_heap_saroo_add, called before any of them, makes it larger on a
 // SAROO (#1062).

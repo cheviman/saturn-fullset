@@ -3,9 +3,9 @@
  *    Description:  Low work RAM's allocator (#39): a TLSF pool over the whole MB, or over the part below a stack
  *                  that is there (#218) and above the program's own sections there (#502), made on the first call;
  *                  see mm/lwram.h.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      25-11-2026
- *    Modified:     07-12-2026
+ *    Modified:     30-12-2026 (0.3.1: errno ENOMEM with no heap, #1231), 07-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -131,7 +131,7 @@ lwram_malloc(size_t n)
 {
 	tlsf_t const heap = _heap();
 
-	return (heap != NULL) ? tlsf_malloc(heap, n) : NULL;
+	return (heap != NULL) ? tlsf_malloc(heap, n) : tlsf_no_memory(n);
 }
 
 void *
@@ -139,7 +139,7 @@ lwram_memalign(size_t align, size_t n)
 {
 	tlsf_t const heap = _heap();
 
-	return (heap != NULL) ? tlsf_memalign(heap, align, n) : NULL;
+	return (heap != NULL) ? tlsf_memalign(heap, align, n) : tlsf_no_memory(n);
 }
 
 void *
@@ -147,7 +147,7 @@ lwram_realloc(void *old, size_t n)
 {
 	tlsf_t const heap = _heap();
 
-	return (heap != NULL) ? tlsf_realloc(heap, old, n) : NULL;
+	return (heap != NULL) ? tlsf_realloc(heap, old, n) : tlsf_no_memory(n);
 }
 
 void

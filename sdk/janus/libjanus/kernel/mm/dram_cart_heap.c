@@ -2,9 +2,9 @@
  *    Name:         dram_cart_heap.c
  *    Description:  The RAM cartridge's allocator (#388): a TLSF pool over the cartridge dram_cart_init found, made
  *                  on the first call; see mm/dram_cart_heap.h.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      02-12-2026
- *    Modified:     26-12-2026 (0.2.0: made over a wider area when dram_cart_heap_saroo.c gives one, #1062); 02-12-2026
+ *    Modified:     30-12-2026 (0.2.1: errno ENOMEM with no heap, #1231), 26-12-2026 (0.2.0: made over a wider area when dram_cart_heap_saroo.c gives one, #1062); 02-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -73,7 +73,7 @@ dram_cart_malloc(size_t n)
 {
 	tlsf_t const heap = _heap();
 
-	return (heap != NULL) ? tlsf_malloc(heap, n) : NULL;
+	return (heap != NULL) ? tlsf_malloc(heap, n) : tlsf_no_memory(n);
 }
 
 void *
@@ -81,7 +81,7 @@ dram_cart_memalign(size_t align, size_t n)
 {
 	tlsf_t const heap = _heap();
 
-	return (heap != NULL) ? tlsf_memalign(heap, align, n) : NULL;
+	return (heap != NULL) ? tlsf_memalign(heap, align, n) : tlsf_no_memory(n);
 }
 
 void *
@@ -89,7 +89,7 @@ dram_cart_realloc(void *old, size_t n)
 {
 	tlsf_t const heap = _heap();
 
-	return (heap != NULL) ? tlsf_realloc(heap, old, n) : NULL;
+	return (heap != NULL) ? tlsf_realloc(heap, old, n) : tlsf_no_memory(n);
 }
 
 void

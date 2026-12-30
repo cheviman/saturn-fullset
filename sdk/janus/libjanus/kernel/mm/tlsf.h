@@ -58,6 +58,7 @@
 #define tlsf_pool_remove    __janus_tlsf_pool_remove
 #define tlsf_malloc         __janus_tlsf_malloc
 #define tlsf_memalign       __janus_tlsf_memalign
+#define tlsf_no_memory      __janus_tlsf_no_memory
 #define tlsf_realloc        __janus_tlsf_realloc
 #define tlsf_free           __janus_tlsf_free
 #define tlsf_block_size     __janus_tlsf_block_size
@@ -283,6 +284,12 @@ extern size_t tlsf_pool_overhead(void);
 /// (void)ov;
 /// @endcode
 extern size_t tlsf_alloc_overhead(void);
+
+/// @cond
+// The NULL of a heap with no memory for size bytes, with errno ENOMEM when size is not 0: what the heaps give back
+// when they can't, and what Janus's own heaps give when there is none (tlsf.c, #1231).
+extern void *tlsf_no_memory(size_t size);
+/// @endcond
 
 /* Debugging */
 /// @brief Callback type for walking blocks in a TLSF pool.

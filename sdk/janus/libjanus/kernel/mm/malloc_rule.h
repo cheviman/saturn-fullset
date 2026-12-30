@@ -2,9 +2,9 @@
  *    Name:         malloc_rule.h
  *    Description:  A rule of the program's for where malloc's blocks go (#1202): from what size on a block goes to
  *                  which memory, and in what order the memories are tried.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     30-12-2026 (0.1.1: errno ENOMEM, #1231), 29-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -75,6 +75,7 @@ typedef struct mm_malloc_rule {
 /// high work RAM's alone, and a memory a list leaves out isn't tried for that size: NULL when the listed ones are full.
 /// realloc keeps a block in its memory while that is the first of the new size's list with room, and else moves it, its
 /// bytes kept; when every listed memory is full a block that doesn't grow is resized where it is. The rules are copied.
+/// errno is ENOMEM after a NULL; a call that found room in a memory after a full one may leave it ENOMEM too.
 /// @param rules The rules, in any order; no two with the same @c from.
 /// @param count How many, up to MM_MALLOC_RULES_MAX; 0 leaves every size to high work RAM.
 ///

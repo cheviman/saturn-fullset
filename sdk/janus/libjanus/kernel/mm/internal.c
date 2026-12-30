@@ -159,7 +159,7 @@ __user_malloc(size_t n __unused) /* Keep as __unused */
     tlsf_t const handle = master_state()->tlsf_handles[TLSF_HANDLE_USER];
 
     if (handle == NULL) {
-        return NULL; /* No user pool (#410, _user_pool_create) */
+        return tlsf_no_memory(n); /* No user pool (#410, _user_pool_create) */
     }
 
     return tlsf_malloc(handle, n);
@@ -173,7 +173,7 @@ __user_realloc(void *old __unused, size_t new_len __unused) /* Keep as __unused 
     tlsf_t const handle = master_state()->tlsf_handles[TLSF_HANDLE_USER];
 
     if (handle == NULL) {
-        return NULL;
+        return tlsf_no_memory(new_len);
     }
 
     return tlsf_realloc(handle, old, new_len);
@@ -187,7 +187,7 @@ __user_memalign(size_t align __unused, size_t n __unused) /* Keep as __unused */
     tlsf_t const handle = master_state()->tlsf_handles[TLSF_HANDLE_USER];
 
     if (handle == NULL) {
-        return NULL;
+        return tlsf_no_memory(n);
     }
 
     return tlsf_memalign(handle, align, n);
