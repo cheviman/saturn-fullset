@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.12.1
+Version:      0.12.2
 Created:      13-12-2026
-Modified:     29-12-2026 (0.12.1: the buttons' art has two files more, #1216);
+Modified:     30-12-2026 (0.12.2: menu_rows's frame is looked for in the menu's folder, #1166);
+              29-12-2026 (0.12.1: the buttons' art has two files more, #1216);
               29-12-2026 (0.12.0: the lid, #1205, the watch, #1203, malloc's rule, #1202, and notice_halt, #1204);
               29-12-2026 (0.11.3: a background read that meets the V blank, #1207);
               29-12-2026 (0.11.2: when a list of SGL's goes, #550);
@@ -176,7 +177,8 @@ def ctest_checks(args):
 # Where the ctest projects are: the SDK's, and the PC tools' (#916). No two may have the same path below their root.
 CTEST_ROOTS = "sdk/tests,tools/tests"
 
-# The samples whose frame has an expected.json (#690): the disc, the file, and framecheck.py's other options.
+# The samples whose frame has an expected.json (#690): the disc, with its folder before it when it isn't its own name's,
+# the file, and framecheck.py's other options.
 FRAMES = [
 	("hello", "hello/expected.json", []),
 	("asset", "asset/expected.json", []),
@@ -187,7 +189,7 @@ FRAMES = [
 	("fiber", "fiber/expected.json", []),
 	("fade", "fade/expected.json", []),
 	("menu", "menu/expected.json", ["--input", "sdk/samples/menu/input.json"]),
-	("menu_rows", "menu/expected-rows.json", ["--input", "sdk/samples/menu/input-rows.json"]),
+	("menu/menu_rows", "menu/expected-rows.json", ["--input", "sdk/samples/menu/input-rows.json"]),
 	("buttons", "buttons/check/held.json", ["--input", "sdk/samples/buttons/input-held.json"]),
 	("wheel_force", "wheel_force/expected.json", ["--input", "sdk/samples/wheel_force/input.json"]),
 	("ember_tide", "ember_tide/check/expected.json", []),
@@ -199,11 +201,13 @@ FRAME_PREFIX = "frame "
 def frame_checks(args):
 	"""One check a sample's frame, whose report is its folder of --frame-report when it fails."""
 	ini = str(frames_ini(args))
+	discs = [(disc.rpartition("/")[0] or disc, disc.rpartition("/")[2], expected, more)
+		for disc, expected, more in FRAMES]
 	return [Check(f"{FRAME_PREFIX}{name}", [PY, "sdk/tests/framecheck.py",
-		f"{args.build}/sdk/samples/{name}/{name}.cue", f"sdk/samples/{expected}",
+		f"{args.build}/sdk/samples/{folder}/{name}.cue", f"sdk/samples/{expected}",
 		str(ROOT / args.build / "ci-logs" / f"frame_{name}.png"), "--config", ini,
 		"--report", str(frame_report(args) / name), "--report-name", name, *more], needs_bios=True, boot_rom=True)
-		for name, expected, more in FRAMES] + [
+		for folder, name, expected, more in discs] + [
 		# cheviman/saturn-chevoz#261's test of a recording, with a sample's report when a frame of it changes (#1002).
 		Check(f"{FRAME_PREFIX}pong_replay", [PY, "sdk/tests/replay_check.py",
 			f"{args.build}/sdk/samples/pong/pong.cue", "sdk/tests/game2d/pong_replay.jsonl",
