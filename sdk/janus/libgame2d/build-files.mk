@@ -8,6 +8,7 @@ LIB_SRCS:= \
 	sprite.c \
 	buttons.c \
 	sound.c \
+	sound_release.c \
 	music.c \
 	animation.c \
 	tile_map.c \

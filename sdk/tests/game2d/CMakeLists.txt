@@ -6,10 +6,11 @@
 #               libmeter beside the fourth palette and the fourth map, in both orders (#406), for meter.py.
 #               game2d_fields is the fields probe for a console photo (#46, #554), and its control, for fields.py;
 #               game2d_hold the hold probe (#46), its control and its erase disc, for console photos.
+#               game2d_priority and its three are priority.c's (#1243), for priority.py.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
-# Version:      0.5.0
+# Version:      0.6.0
 # Created:      30-11-2026
-# Modified:     22-12-2026 (0.5.0: the game2d_rotmap_out discs, #857); 21-12-2026 (0.4.0: game2d_polygon, #872; game2d_mosaic_first and _second, #859; game2d_rotmap_far, #862; game2d_save, #858); 12-12-2026 (#716 game2d_sync, #719 game2d_rotated, #717 game2d_lines, game2d_mosaic, #718 game2d_effects, #721 game2d_blend, #720 game2d_rotmap); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
+# Modified:     30-12-2026 (0.6.0: the game2d_priority discs, #1243); 22-12-2026 (0.5.0: the game2d_rotmap_out discs, #857); 21-12-2026 (0.4.0: game2d_polygon, #872; game2d_mosaic_first and _second, #859; game2d_rotmap_far, #862; game2d_save, #858); 12-12-2026 (#716 game2d_sync, #719 game2d_rotated, #717 game2d_lines, game2d_mosaic, #718 game2d_effects, #721 game2d_blend, #720 game2d_rotmap); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
 # Author:       Sebastian Toyos
 
 set(_samples "${CMAKE_CURRENT_SOURCE_DIR}/../../samples")
@@ -51,7 +52,7 @@ saturn_add_asset(pong_control "${_samples}/pcm/tone16.wav" FORMAT pcm NAME point
 saturn_add_sound_driver(pong_control)
 
 # The limits of limits.c, each with its number there.
-foreach(_limit IN ITEMS "commands=1" "text_colors=2" "sprite_palettes=3" "sprite_vram=4" "sounds=5" "sound_ram=6"
+foreach(_limit IN ITEMS "commands=1" "text_colors=2" "sprite_palettes=3" "sprite_vram=4" "sound_ram=6"
 		"radius=7" "line=8" "color=9" "camera_left_on=10" "frame=11" "maps=12" "front_maps=13" "map_twice=14"
 		"action=15" "map_vram=16" "map_stale=17" "sheet_align=18" "font_cache=19")
 	string(REPLACE "=" ";" _pair "${_limit}")
@@ -173,6 +174,21 @@ foreach(_control IN ITEMS "game2d_hold|HOLD_CONTROL=0" "game2d_hold_control|HOLD
 	list(GET _pair 1 _definition)
 	saturn_add_disc(${_disc} SOURCES hold.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D HOLD")
 	target_compile_definitions(${_disc} PRIVATE ${_definition})
+endforeach()
+
+# libgame2d's sounds with every slot taken (priority.c, #1243), which priority.py reads.
+foreach(_control IN ITEMS "game2d_priority|SCENARIO=1" "game2d_priority_turned|SCENARIO=1,TURNED=1"
+		"game2d_priority_takes|SCENARIO=2" "game2d_priority_over|SCENARIO=3" "game2d_priority_fit|SCENARIO=4")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	string(REPLACE "," ";" _definition "${_definition}")
+	saturn_add_disc(${_disc} SOURCES priority.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D PRIORITY")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_sound_driver(${_disc})
+	foreach(_sound IN ITEMS priority_a priority_b priority_long)
+		saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/${_sound}.wav" FORMAT pcm NAME ${_sound})
+	endforeach()
 endforeach()
 
 saturn_add_disc(game2d_music SOURCES music.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D MUSIC")

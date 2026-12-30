@@ -195,6 +195,9 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/tests/game2d/pong_replay_frames/1600.png` | made for this repository: `pong`'s frame 1600 on the native, its recording played back (#1002) | CC0-1.0 |
 | `sdk/tests/game2d/pong_replay_frames/3180.png` | made for this repository: `pong`'s frame 3180 on the native, its recording played back (#1002) | CC0-1.0 |
 | `sdk/tests/game2d/pong_replay_frames/900.png` | made for this repository: `pong`'s frame 900 on the native, its recording played back (#1002) | CC0-1.0 |
+| `sdk/tests/game2d/priority_a.wav` | made for this repository by `make_priority_sounds.py` (#1243) | CC0-1.0 |
+| `sdk/tests/game2d/priority_b.wav` | made for this repository by `make_priority_sounds.py` (#1243) | CC0-1.0 |
+| `sdk/tests/game2d/priority_long.wav` | made for this repository by `make_priority_sounds.py` (#1243) | CC0-1.0 |
 | `sdk/tests/game2d/sync_map.png` | made for this repository by `make_sync_map.py` (4c856343, #716) | CC0-1.0 |
 | `sdk/tests/mic3d/baked.mtl` | made for this repository by `baked.py --make` (#957) | CC0-1.0 |
 | `sdk/tests/mic3d/baked.png` | made for this repository by `baked.py --make` (#957) | CC0-1.0 |

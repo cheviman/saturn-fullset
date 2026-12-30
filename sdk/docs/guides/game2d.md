@@ -159,6 +159,22 @@ soundsFrame(void)
 }
 ```
 
+The SCSP has 32 slots, less the music's voices, and each sound that plays takes one. With all of them taken, one gives
+way to the new sound: the one of least priority, among equals the quietest and then the oldest. A looped one gives way
+only to a greater priority, so an engine's hum survives a burst of effects. When every sound playing matters more than
+the new one, the new one isn't played. `playSound` plays at priority 0 (`GAME_SOUND_PRIORITY`); `playSoundPriority` says
+another, and returns false when it wasn't played:
+
+```c
+playSoundPriority(boss_roar, GAME_VOLUME_MAX, 0, false, 2);
+if (!playSoundPriority(footstep, 120, 0, false, -1)) {
+	// Too much going on: the step is left out.
+}
+```
+
+A sound that takes a slot starts at the end of the frame it was asked in, or of the next: the slot is first let go
+quiet, about 6 ms, so that it doesn't click.
+
 ## Scenes
 
 A scene is one part of the game: a title, a level, the end. `runScenes` is the main loop, and calls `endFrame` itself.

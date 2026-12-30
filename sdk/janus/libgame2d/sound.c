@@ -1,10 +1,11 @@
 /**
  *    Name:         sound.c
  *    Description:  libgame2d's sounds (#46): satasset's pcm samples in sound RAM, played by Janus's 68000 sound
- *                  driver (scsp.h, #106), each on a slot of its own while it plays.
- *    Version:      0.1.0
+ *                  driver (scsp.h, #106), each on a slot of its own while it plays; with every slot taken, the one that
+ *                  matters least gives way (#1243).
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     30-12-2026 (0.2.0: priorities, and a slot taken from the sound that matters least, #1243)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the SCSP User's Manual (ST-077-R2).
@@ -39,14 +40,31 @@
 // DIPAN (p. 86, Table 4.28): 01H to 0FH the right, 11H to 1FH the left.
 #define DIPAN_LEFT		0x10
 
-// A slot's play: the sound by its address in sound RAM (0 none), and the frame it is over at, or looped.
+// The frames after which a release has run whatever the timer says: the first endFrame after the key off may come at
+// once, and the one after it is a whole field later, 16.7 ms at the least.
+#define FRAMES_RELEASE		2
+
+// A slot's play: the sound by its address in sound RAM (0 none), and the frame it is over at, or looped. priority,
+// level (TL) and order, the count of the plays before it, say which gives way to a new one. releasing: the slot was
+// keyed off for another sound to take it (#1243), at since (__game2d_sound_release_start) in frame released; the
+// sound that takes it, sample and play, is keyed on once its release has run, so it is pending until then.
 typedef struct voice {
 	uint32_t address;
 	uint32_t end;
+	uint32_t frames;
+	uint32_t order;
+	int priority;
+	uint8_t level;
 	bool loop;
+	bool releasing;
+	uint16_t since;
+	uint32_t released;
+	scsp_sound_sample_t sample;
+	scsp_sound_play_t play;
 } voice_t;
 
 static voice_t _voices[GAME_SOUND_SLOTS];
+static uint32_t _plays;
 
 uint8_t __game2d_sound_slots = GAME_SOUND_SLOTS;
 
@@ -66,7 +84,8 @@ __game2d_sound_voice_busy(unsigned int slot)
 {
 	const voice_t * const voice = &_voices[slot];
 
-	return (voice->address != 0) && (voice->loop || (__game2d.frame < voice->end));
+	// A pending one hasn't begun, so its end isn't known yet.
+	return (voice->address != 0) && (voice->releasing || voice->loop || (__game2d.frame < voice->end));
 }
 
 bool
@@ -120,14 +139,90 @@ loadSound(const SoundAsset *asset)
 	};
 }
 
+// Gives the slot's sound to the driver: from now on its end is known.
+static void
+_voice_key_on(uint32_t slot)
+{
+	voice_t * const voice = &_voices[slot];
+	int32_t result;
+
+	do {
+		result = scsp_sound_play((uint8_t)slot, &voice->sample, &voice->play);
+	} while (__game2d_sound_queue_wait(result));
+	assert((result == SCSP_SOUND_OK) && "playSound: a sound loaded before unloadSounds");
+
+	voice->end = __game2d.frame + voice->frames;
+}
+
+// endFrame's, once a slot was taken: keys on the sounds whose slot has had its release. A slot whose release isn't
+// over yet waits for the next frame's end rather than holding the game.
+static void
+_voices_frame(void)
+{
+	for (uint32_t i = 0; i < GAME_SOUND_SLOTS; i++) {
+		voice_t * const voice = &_voices[i];
+
+		if (!voice->releasing || (((__game2d.frame - voice->released) < FRAMES_RELEASE) &&
+		    !__game2d_sound_release_over(voice->since))) {
+			continue;
+		}
+		voice->releasing = false;
+		// 0: stopSound took it back before it began.
+		if (voice->address != 0) {
+			_voice_key_on(i);
+		}
+	}
+}
+
+// The slot that gives way to a sound of this priority, every one of them taken: of those that may, the one of least
+// priority, then the quietest (the greatest TL), then the oldest. A louder sound is the one the player misses, so
+// loudness comes before age. A looped one may only to a greater priority, since once cut it doesn't come back.
+// GAME_SOUND_SLOTS when none may.
+static uint32_t
+_slot_give_way(int priority)
+{
+	uint32_t slot = GAME_SOUND_SLOTS;
+
+	for (uint32_t i = 0; i < __game2d_sound_slots; i++) {
+		const voice_t * const voice = &_voices[i];
+
+		if ((voice->priority > priority) || ((voice->priority == priority) && voice->loop)) {
+			continue;
+		}
+		if (slot != GAME_SOUND_SLOTS) {
+			const voice_t * const least = &_voices[slot];
+
+			if (voice->priority != least->priority) {
+				if (voice->priority > least->priority) {
+					continue;
+				}
+			} else if (voice->level != least->level) {
+				if (voice->level < least->level) {
+					continue;
+				}
+			} else if (voice->order > least->order) {
+				continue;
+			}
+		}
+		slot = i;
+	}
+	return slot;
+}
+
 void
 playSound(Sound sound)
 {
-	playSoundEx(sound, GAME_VOLUME_MAX, 0, false);
+	(void)playSoundPriority(sound, GAME_VOLUME_MAX, 0, false, GAME_SOUND_PRIORITY);
 }
 
 void
 playSoundEx(Sound sound, int volume, int pan, bool loop)
+{
+	(void)playSoundPriority(sound, volume, pan, loop, GAME_SOUND_PRIORITY);
+}
+
+bool
+playSoundPriority(Sound sound, int volume, int pan, bool loop, int priority)
 {
 	GAME2D_READY("playSound");
 	assert((sound.address != 0) && "playSound: a sound that isn't loaded (loadSound)");
@@ -146,32 +241,58 @@ playSoundEx(Sound sound, int volume, int pan, bool loop)
 			slot = i;
 		}
 	}
-	assert((slot < GAME_SOUND_SLOTS) && "playSound: more sounds at once than the slots the music leaves");
+	// Else one is taken from a sound that matters no more than this one.
+	if (slot == GAME_SOUND_SLOTS) {
+		slot = _slot_give_way(priority);
+		if (slot == GAME_SOUND_SLOTS) {
+			return false;
+		}
 
-	const scsp_sound_sample_t sample = {
+		voice_t * const taken = &_voices[slot];
+
+		// Keyed on over what plays, the slot would jump from one wave to the other, a click: it is keyed off now and
+		// the new sound keyed on once it has released (_voices_frame()). One taken twice before that keeps its release.
+		if (!taken->releasing) {
+			int32_t result;
+
+			do {
+				result = scsp_sound_stop((uint8_t)slot);
+			} while (__game2d_sound_queue_wait(result));
+			// The release runs from when the driver takes the key off.
+			scsp_sound_sync();
+			taken->since = __game2d_sound_release_start();
+			taken->released = __game2d.frame;
+			taken->releasing = true;
+			__game2d.sound_frame = _voices_frame;
+		}
+	}
+
+	voice_t * const voice = &_voices[slot];
+
+	voice->address = sound.address;
+	voice->frames = _frames(&sound);
+	voice->order = _plays++;
+	voice->priority = priority;
+	voice->level = (uint8_t)(TL_MAX - volume);
+	voice->loop = loop;
+	voice->sample = (scsp_sound_sample_t){
 		.address = sound.address,
 		.length = sound.length,
 		.pcm8b = sound.bits8,
 		.ring = sound.ring
 	};
-	const scsp_sound_play_t play = {
+	voice->play = (scsp_sound_play_t){
 		.oct = sound.octave,
 		.fns = (uint16_t)sound.fns,
-		.level = (uint8_t)(TL_MAX - volume),
+		.level = voice->level,
 		.pan = (uint8_t)((pan >= 0) ? pan : (DIPAN_LEFT - pan)),
 		.loop = loop,
 		.loop_start = 0
 	};
-	int32_t result;
-
-	do {
-		result = scsp_sound_play((uint8_t)slot, &sample, &play);
-	} while (__game2d_sound_queue_wait(result));
-	assert((result == SCSP_SOUND_OK) && "playSound: a sound loaded before unloadSounds");
-
-	_voices[slot].address = sound.address;
-	_voices[slot].loop = loop;
-	_voices[slot].end = __game2d.frame + _frames(&sound);
+	if (!voice->releasing) {
+		_voice_key_on(slot);
+	}
+	return true;
 }
 
 void
@@ -181,11 +302,14 @@ stopSound(Sound sound)
 
 	for (uint32_t i = 0; i < GAME_SOUND_SLOTS; i++) {
 		if ((sound.address != 0) && (_voices[i].address == sound.address)) {
-			int32_t result;
+			// A pending one has no slot to stop: the slot's key off is sent already, and its release goes on.
+			if (!_voices[i].releasing) {
+				int32_t result;
 
-			do {
-				result = scsp_sound_stop((uint8_t)i);
-			} while (__game2d_sound_queue_wait(result));
+				do {
+					result = scsp_sound_stop((uint8_t)i);
+				} while (__game2d_sound_queue_wait(result));
+			}
 			_voices[i].address = 0;
 		}
 	}
@@ -213,5 +337,6 @@ unloadSounds(void)
 	__game2d_sound_slots = GAME_SOUND_SLOTS;
 	for (uint32_t i = 0; i < GAME_SOUND_SLOTS; i++) {
 		_voices[i].address = 0;
+		_voices[i].releasing = false;
 	}
 }

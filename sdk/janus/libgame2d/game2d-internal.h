@@ -86,6 +86,9 @@ typedef struct game2d_state {
 	void (*frame_end)(void);
 	// Called by endFrame once a frame is shown, once loadFontCache loaded a font: font_cache.c sets it (#1009).
 	void (*fonts_next)(void);
+	// Called by endFrame once the frame is counted, once a sound took another's slot: sound.c sets it, and keys the
+	// new sound on (#1243).
+	void (*sound_frame)(void);
 	// Called in the VBLANK-IN where a frame's VDP2 registers are committed, once a line scroll was set (#717):
 	// writes that frame's VRAM tables, so they change with the registers. shown: FRAME_SYNC_FIELD's, whose commit is
 	// the frame before's (setFrameSync); tables_keep then keeps this frame's for the next. tile_map.c sets both.

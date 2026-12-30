@@ -448,6 +448,9 @@ endFrame(void)
 
 	input_update();
 	__game2d.frame++;
+	if (__game2d.sound_frame != NULL) {
+		__game2d.sound_frame();
+	}
 
 	_list_begin();
 }

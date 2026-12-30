@@ -3,9 +3,9 @@
  *    Description:  libgame2d's limits (#46): with LIMIT_PAST the program goes one past LIMIT, and the library's
  *                  assert must stop it; without, it stays at the limit and must run on, with a green screen.
  *                  limits.py reads the screen and the assert's message.
- *    Version:      0.4.1
+ *    Version:      0.5.0
  *    Created:      30-11-2026
- *    Modified:     26-12-2026 (0.4.1: the maps that fill the banks have tiles of their own, #1074);
+ *    Modified:     30-12-2026 (0.5.0: more sounds than slots stop nothing now, priority.c's, #1243); 26-12-2026 (0.4.1: the maps that fill the banks have tiles of their own, #1074);
  *                  24-12-2026 (0.4.0: the characters of a font drawn from a cache, #1009; 02-12: #352, a sheet's
  *                  frames off 20H bytes)
  *    Author:       Sebastian Toyos
@@ -27,7 +27,6 @@
 #define LIMIT_TEXT_COLORS	2
 #define LIMIT_SPRITE_PALETTES	3
 #define LIMIT_SPRITE_VRAM	4
-#define LIMIT_SOUNDS		5
 #define LIMIT_SOUND_RAM		6
 #define LIMIT_RADIUS		7
 #define LIMIT_LINE		8
@@ -137,12 +136,6 @@ static SpriteAsset _align_sheet = SPRITE_ASSET(sheet4, SHEET4);
 static Sprite _align_sprite;
 #endif
 
-#if LIMIT == LIMIT_SOUNDS
-static Sound _sounds[GAME_SOUND_SLOTS + 1];
-// isSoundPlaying's answers were the ones they must be.
-static bool _stopped;
-#endif
-
 // What is done once, before the first frame.
 static void
 _load(void)
@@ -173,19 +166,6 @@ _load(void)
 	for (int i = 0; i < 6 + LIMIT_PAST; i++) {
 		(void)loadSprite(&_block_sprite);
 	}
-#elif LIMIT == LIMIT_SOUNDS
-	for (int i = 0; i < GAME_SOUND_SLOTS + LIMIT_PAST; i++) {
-		_sounds[i] = loadSound(&_beep_asset);
-	}
-	for (int i = 0; i < GAME_SOUND_SLOTS + LIMIT_PAST; i++) {
-		playSoundEx(_sounds[i], 0, 0, true);
-	}
-	// Played again, a sound starts over on its slot and takes no other; stopped, it leaves its slot to another.
-	playSound(_sounds[0]);
-	stopSound(_sounds[1]);
-	_sounds[0] = loadSound(&_beep_asset);
-	playSoundEx(_sounds[0], 0, 0, true);
-	_stopped = !isSoundPlaying(_sounds[1]) && isSoundPlaying(_sounds[2]) && isSoundPlaying(_sounds[0]);
 #elif LIMIT == LIMIT_SOUND_RAM
 	// 512 KB less the driver: seven blocks, and not an eighth; and unloaded, seven again.
 	for (int i = 0; i < 7; i++) {
@@ -243,10 +223,6 @@ _draw(void)
 	}
 	// One of the frame's colours again takes no other table.
 	drawText(" ", 0, 0, COLOR_RGB(first, 0, 1));
-#elif LIMIT == LIMIT_SOUNDS
-	if (!_stopped) {
-		drawRectangle(0, 0, 8, 8, COLOR_RED);
-	}
 #elif LIMIT == LIMIT_RADIUS
 	drawCircle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_RADIUS_MAX + LIMIT_PAST, COLOR_GREEN);
 #elif LIMIT == LIMIT_LINE

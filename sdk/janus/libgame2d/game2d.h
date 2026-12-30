@@ -4,9 +4,10 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.15.0
+ *    Version:      0.16.0
  *    Created:      30-11-2026
- *    Modified:     27-12-2026 (0.15.0: TILE_MAP_ASSET_NAMED, a map drawn apart over another's tiles, #1077);
+ *    Modified:     30-12-2026 (0.16.0: sound priorities, playSoundPriority, #1243);
+ *                  27-12-2026 (0.15.0: TILE_MAP_ASSET_NAMED, a map drawn apart over another's tiles, #1077);
  *                  26-12-2026 (0.14.0: tile maps over one tile set, its tiles in VRAM once, #1074);
  *                  24-12-2026 (0.13.0: loadFontCache, a font too large for VDP1 VRAM, #1009);
  *                  24-12-2026 (0.12.0: startLoading, a loading screen that moves by itself, #914);
@@ -63,9 +64,10 @@
  *
  *    What goes past a limit stops the program with an assert that names the call: more commands than the list holds
  *    (liblayer2d's "draw_list: more tables than the command table region holds"), no room in VDP1 VRAM, VDP2 VRAM,
- *    colour RAM or sound RAM, more colours of text in a frame, or more sounds at once than there are. Nothing is
- *    left out in silence. Something with no dot on the screen adds no command, as it would draw none. The asserts
- *    are libgame2d's own, so a program's Release build has them too (docs/decisions.md, #103).
+ *    colour RAM or sound RAM, or more colours of text in a frame. Nothing is left out in silence but a sound that
+ *    finds every slot taken by sounds that matter more (playSoundPriority). Something with no dot on the screen adds
+ *    no command, as it would draw none. The asserts are libgame2d's own, so a program's Release build has them too
+ *    (docs/decisions.md, #103).
  *
  *    With the middle layer (liblayer2d) and the low one (libjanus): the frame's list is liblayer2d's draw list,
  *    open between two endFrame calls, so a game adds its own commands with draw_list_sprite_add and
@@ -162,6 +164,8 @@ __BEGIN_DECLS
 
 /// The SCSP's slots (ST-077-R2, p. 25): the sounds that play at once, less the voices of the loaded music.
 #define GAME_SOUND_SLOTS		32
+/// The priority of the sounds playSound and playSoundEx play. A greater one matters more, a negative one less.
+#define GAME_SOUND_PRIORITY		0
 /// A sound's loudest volume, and its furthest pan to a side.
 #define GAME_VOLUME_MAX			255
 /** A sound's furthest pan to a side. */
@@ -1210,8 +1214,9 @@ extern Sound loadSound(const SoundAsset *asset);
  * Plays a sound once, at full volume, in the centre.
  *
  * sound: from loadSound, at the rate it was recorded at. Played again before its end, it starts over. Each sound
- * takes one of the SCSP's slots while it plays, GAME_SOUND_SLOTS of them less the music's, and an assert stops one
- * more sound at once. Its end is worked out from its length, so its slot is free up to 5 frames after it. The
+ * takes one of the SCSP's slots while it plays, GAME_SOUND_SLOTS of them less the music's; its priority is
+ * GAME_SOUND_PRIORITY, and with no slot free it is played as playSoundPriority says. Its end is worked out from its
+ * length, so its slot is free up to 5 frames after it. The
  * 68000's driver keys it on.
  *
  * Cost: about 1,200 cycles, with 18 accesses to the sound RAM; more when the driver has 15 commands waiting, as it
@@ -1233,7 +1238,7 @@ extern void playSound(Sound sound);
  * volume: 0 to GAME_VOLUME_MAX, the loudest; a step down is about 0.4 dB (the slot's TL, ST-077-R2, p. 72). pan:
  * -GAME_PAN_MAX (the left) to GAME_PAN_MAX (the right), 0 the centre; a step takes 3 dB off the other side (DIPAN,
  * p. 86). loop: from its end it goes back to its first sample, until stopSound; its last sample must be its first
- * again (p. 38). The rest as playSound.
+ * again (p. 38). The rest as playSound. A looped one gives way only to a sound of a greater priority than its own.
  *
  * Cost: playSound's.
  *
@@ -1249,6 +1254,39 @@ extern void playSound(Sound sound);
  * @param loop true to repeat from the first sample until stopSound.
  */
 extern void playSoundEx(Sound sound, int volume, int pan, bool loop);
+/**
+ * Plays a sound with a priority: what gives way when more sounds are asked for than there are slots (#1243).
+ *
+ * With a slot free, or the sound already playing, as playSoundEx: the priority is kept with it. With every slot
+ * taken, one of them gives way: of those of a priority no greater than this one (a looped one, of a lesser priority),
+ * the one of least priority; among equals the quietest (the volume it was played with), and then the oldest. When
+ * none of them may, this sound isn't played and the call returns false.
+ *
+ * The one that gives way is keyed off at once, and the new one starts at the end of this frame or of the next, in
+ * endFrame, when the slot has released (about 6 ms): keyed on over what plays, it would click. It counts as playing
+ * from this call on. A sound that gave way is over for good: isSoundPlaying says false and stopSound does nothing to
+ * what took its slot. playSound and playSoundEx play at GAME_SOUND_PRIORITY.
+ *
+ * Cost: playSound's; taking a slot, also a key off's command and the wait for the driver to take it
+ * (scsp_sound_sync), not measured.
+ *
+ * ### Example
+ *
+ * @code{.c}
+ * extern Sound engine, crash, step; // the program's own, loaded before
+ * playSoundPriority(engine, GAME_VOLUME_MAX, 0, true, 2); // a loop only a priority above 2 takes
+ * playSoundPriority(crash, GAME_VOLUME_MAX, 0, false, 1);
+ * playSoundPriority(step, 160, -3, false, -1); // the first to give way
+ * @endcode
+ *
+ * @param sound The sound from loadSound.
+ * @param volume 0 (silent) to GAME_VOLUME_MAX.
+ * @param pan -GAME_PAN_MAX (left) to GAME_PAN_MAX (right).
+ * @param loop true to repeat from the first sample until stopSound.
+ * @param priority How much it matters: a greater one more. GAME_SOUND_PRIORITY is playSound's.
+ * @return false when every slot plays a sound that matters more, and this one isn't played.
+ */
+extern bool playSoundPriority(Sound sound, int volume, int pan, bool loop, int priority);
 
 /**
  * Stops a sound, if it plays: its slot is keyed off and free.
