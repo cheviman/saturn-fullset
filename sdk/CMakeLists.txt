@@ -156,6 +156,8 @@ if(SATURN_BUILD_SAMPLES)
 		add_subdirectory(samples/music)
 		# The effects sample (#1096) plays sounds kept in memory as QOA over that music.
 		add_subdirectory(samples/effects)
+		# Sounds with a place (#1242): three sources round you in 3D.
+		add_subdirectory(samples/sound_place)
 		# The programs sample (#1138): two programs that start each other, each with the driver running.
 		add_subdirectory(samples/programs)
 		# The video sample (#400) plays a video and its sound from the disc.
