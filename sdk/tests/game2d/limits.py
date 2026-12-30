@@ -5,9 +5,10 @@ Description:  Checks libgame2d's limits (#46): each game2d_<limit> disc must sto
               went past, and each game2d_<limit>_in, one less, must run on with its green screen. Each pair is the
               other's control: the same program, one step apart. The discs run in threads through pieces.py,
               half the cores by default (#612).
-Version:      0.5.0
+Version:      0.6.0
 Created:      30-11-2026
-Modified:     24-12-2026 (0.5.0: the characters of a font that is drawn from a cache, #1009),
+Modified:     30-12-2026 (0.6.0: the slots are no limit any more, priority.py's, #1243),
+              24-12-2026 (0.5.0: the characters of a font that is drawn from a cache, #1009),
               16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.4.0: --jobs is pieces.py's, its default half the cores, not 1, #612)
 Author:       Sebastian Toyos
@@ -36,7 +37,6 @@ LIMITS = {
 	"text_colors": "drawText: more than GAME_TEXT_COLORS_MAX colours in a frame",
 	"sprite_palettes": "loadSprite: more than GAME_SPRITE_PALETTES_MAX sprites of 256 colours",
 	"sprite_vram": "loadSprite: no VDP1 VRAM for the sheet",
-	"sounds": "playSound: more sounds at once than the slots the music leaves",
 	"sound_ram": "loadSound: no sound RAM for the sound",
 	"radius": "drawCircle: a radius outside 0..GAME_RADIUS_MAX",
 	"line": "drawLine: an end outside -1024..1023 of the screen",

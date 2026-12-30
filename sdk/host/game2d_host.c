@@ -2,9 +2,9 @@
  *    Name:         game2d_host.c
  *    Description:  libgame2d on the PC (#27): the program's options, the frame, the pads from a text file and the trace
  *                  of the game's calls. The game's own main is saturn_main here (saturn_host.cmake renames it)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     30-12-2026 (0.2.0: endFrame calls sound_frame, #1243)
  *    Author:       Sebastian Toyos
  */
 
@@ -212,6 +212,9 @@ endFrame(void)
 		exit(0);
 	}
 	input_update();
+	if (__game2d.sound_frame != NULL) {
+		__game2d.sound_frame();
+	}
 }
 
 unsigned int

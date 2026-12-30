@@ -2,9 +2,9 @@
  *    Name:         host-internal.h
  *    Description:  What the PC side of libgame2d shares (#27): its state, the text its calls write and the numbers its
  *                  loads give
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     30-12-2026 (0.2.0: sound_frame, #1243)
  *    Author:       Sebastian Toyos
  */
 
@@ -36,6 +36,8 @@ typedef struct game2d_state {
 	uint32_t frame;
 	// setFrameSync's: the PC has one pace, so nothing else reads it.
 	FrameSync sync;
+	// sound.c's, once a slot was taken (#1243): endFrame calls it.
+	void (*sound_frame)(void);
 } game2d_state_t;
 
 extern game2d_state_t __game2d;

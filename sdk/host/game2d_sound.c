@@ -1,11 +1,11 @@
 /**
  *    Name:         game2d_sound.c
  *    Description:  Janus's sound calls that libgame2d's sound.c and music.c make, on the PC (#27): those two
- *                  files are compiled as they are, so a sound takes a slot, lasts its frames and stops the game when
- *                  no slot is left as on the Saturn; what goes to the driver there is a line of the trace here
- *    Version:      0.1.0
+ *                  files are compiled as they are, so a sound takes a slot, lasts its frames and gives way when no
+ *                  slot is left as on the Saturn; what goes to the driver there is a line of the trace here
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     30-12-2026 (0.2.0: a taken slot's release, #1243)
  *    Author:       Sebastian Toyos
  */
 
@@ -15,6 +15,7 @@
 #include <scsp.h>
 
 #include "host-internal.h"
+#include "../janus/libgame2d/sound-internal.h"
 
 // TL is an attenuation (ST-077-R2 p. 72, Table 4.18), and DIPAN's bit 4 is the left (p. 86, Table 4.28): what sound.c
 // gave the driver, back to playSoundEx's volume and pan.
@@ -88,6 +89,20 @@ scsp_sound_stop(uint8_t slot)
 {
 	host_trace("stopSound slot %d", (int)slot);
 	return SCSP_SOUND_OK;
+}
+
+// The PC has no release to wait for: a sound that took a slot starts at the frame's end.
+uint16_t
+__game2d_sound_release_start(void)
+{
+	return 0;
+}
+
+bool
+__game2d_sound_release_over(uint16_t since)
+{
+	(void)since;
+	return true;
 }
 
 int32_t
