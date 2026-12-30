@@ -21,6 +21,9 @@
  *    - the date of a write is the SMPC clock's (smpc_rtc_time_get), as the last INTBACK read it;
  *    - a read never writes past the buffer it is given: the file's size is asked first;
  *    - every status has its words (save_status_string).
+ *
+ *    A saved game larger than the device's room can be packed record by record as it is written, and unpacked
+ *    as it is read, with save_pack.h (#1226); what it gives is what save_write writes.
  */
 
 #ifndef _JANUS_SAVE_H_
@@ -28,7 +31,7 @@
 
 /// @file
 /// @brief The save API: named saved games in the console's backup memory and a backup cartridge,
-/// through the BIOS's backup library (bup.h).
+/// through the BIOS's backup library (bup.h). A saved game too large for them is packed with save_pack.h.
 
 #include <sys/cdefs.h>
 
@@ -258,6 +261,7 @@ save_status_t save_find(save_device_t device, const char *name, save_file_t *fil
 
 /// @brief Writes a file, dated with the SMPC's clock. With `overwrite` false a file of the same name is
 /// SAVE_EXISTS and stays as it was. An unformatted device is SAVE_UNFORMATTED and nothing is written to it.
+/// Data that doesn't fit can be packed first (save_pack.h).
 /// @param device The device to write to.
 /// @param name The file name, 1 to SAVE_NAME_MAX characters.
 /// @param comment The comment, 0 to SAVE_COMMENT_MAX characters, or NULL.

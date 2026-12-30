@@ -21,6 +21,7 @@
 #include <bios.h>
 #include <bup.h>
 #include <save.h>
+#include <save_pack.h>
 #include <ip.h>
 
 #include <cpu.h>
