@@ -5,10 +5,11 @@ Description:  The test of satasset's models animated by their points and of its 
               sample's eight files as one model against each file converted by itself; a glTF's animation of a node, of
               a morph target and of a sparse one against their points worked out here; an arm animated by its bones (#1084), and the same arm as COLLADA (#1088), for satasset's mesh
               and bones
-              against itself baked to a file a frame here; the frames, the options and the numbers refused.
-Version:      0.3.0
+              against itself baked to a file a frame here; a COLLADA's mirrored nodes against the glTF's (#1214); the frames, the options and the numbers refused.
+Version:      0.3.1
 Created:      26-12-2026
-Modified:     29-12-2026 (0.3.0: a COLLADA animated by its bones, #1088)
+Modified:     29-12-2026 (0.3.1: a COLLADA node that mirrors, #1214)
+              29-12-2026 (0.3.0: a COLLADA animated by its bones, #1088)
               27-12-2026 (0.2.0: a glTF animated by its bones, #1084)
               27-12-2026 (0.1.2: a node that turns, widens or mirrors a model with normals, #141)
               26-12-2026 (0.1.1: what a review of the readers found, each with a broken file)
@@ -557,7 +558,10 @@ def _far(tmp, one, other, symbol):
 	most = 0
 	for name in ("points", "normals", "polygon_normals"):
 		x, y = (_array(t, f"{symbol}_{name}", 3) for t in (a, b))
-		if len(x) != len(y):
+		# A model with no normals has none for its points, and both must have none
+		if x is None and y is None:
+			continue
+		if x is None or y is None or len(x) != len(y):
 			return None
 		most = max([most] + [abs(p - q) for v, w in zip(x, y) for p, q in zip(v, w)])
 	return most
@@ -586,6 +590,114 @@ def _placed_checks(run, tmp, fails):
 			fails.append(f"a {name} node: {far} 65536ths from the same model with its points and normals placed, 2 at most expected")
 		if control is not None and control <= 2:
 			fails.append(f"a {name} node: the control, its normals as they were, wasn't seen")
+
+
+# --- A COLLADA node that mirrors (#1214)
+
+# Off the planes through the origin, so that each axis mirrored moves it
+MIRROR_SQUARE = ((0, 0, 2), (8, 0, 2), (8, 8, 2), (0, 8, 2))
+_SLOPED = (_source("p", " ".join(f"{x} {y} {z}" for x, y, z in MIRROR_SQUARE), 3, 4, "XYZ")
+	+ _source("n1", " ".join(f"{x} {y} {z}" for x, y, z in SLOPE), 3, 4, "XYZ") + VERTICES)
+_BOTH = '<input semantic="VERTEX" source="#v" offset="0"/><input semantic="NORMAL" source="#n1" offset="1"/>'
+# The same square as two triangles, as a face of four corners, and with no normals: the front is then the order's alone
+MIRROR_GEOMETRIES = {
+	"triangles": _SLOPED + f'<triangles material="S0" count="2">{_BOTH}<p>0 0 1 1 2 2  0 0 2 2 3 3</p></triangles>',
+	"quad": _SLOPED + f'<polylist material="S0" count="1">{_BOTH}<vcount>4</vcount><p>0 0 1 1 2 2 3 3</p></polylist>',
+	"plain": _SLOPED + '<triangles material="S0" count="2"><input semantic="VERTEX" source="#v" offset="0"/><p>0 1 2  0 2 3</p></triangles>',
+}
+# Each node's scale, the parent's first: the axes mirrored, alone and in a chain
+MIRRORS = {
+	"none": ((1, 1, 1),),
+	"one axis": ((-1, 1, 1),),
+	"two axes": ((-1, -1, 1),),
+	"three axes": ((-1, -1, -1),),
+	"the z axis": ((1, 1, -1),),
+	"two in a chain": ((-1, 1, 1), (1, -1, 1)),
+	"three in a chain": ((-1, 1, 1), (1, -1, 1), (1, 1, -1)),
+}
+
+
+def _mirrored_gltf(scales, normals, channels=False):
+	b = Buffer()
+	attributes = {"POSITION": b.add(MIRROR_SQUARE, "VEC3")}
+	if normals:
+		attributes["NORMAL"] = b.add(SLOPE, "VEC3")
+	moved, samplers = [], []
+	if channels:
+		moved = [{"sampler": 0, "target": {"node": 0, "path": "translation"}}]
+		samplers = [{"input": b.add((0.0, 1.0), "SCALAR", min=[0], max=[1]), "output": b.add(((0, 0, 0), (8, 0, 2)), "VEC3")}]
+	model = json.loads(_gltf({}, {"primitives": [{"attributes": attributes}]}, b, moved, samplers))
+	model["nodes"] = [{"scale": list(s), "children": [i + 1]} for i, s in enumerate(scales)]
+	del model["nodes"][-1]["children"]
+	model["nodes"][-1]["mesh"] = 0
+	return json.dumps(model)
+
+
+def _mirrored_dae(scales, geometry, matrix=False, channels=False):
+	def scale(s):
+		if matrix:
+			return f"<matrix>{s[0]} 0 0 0 0 {s[1]} 0 0 0 0 {s[2]} 0 0 0 0 1</matrix>"
+		return f"<scale>{s[0]} {s[1]} {s[2]}</scale>"
+	node = f'<instance_geometry url="#g">{BIND}</instance_geometry>'
+	for s in reversed(scales[1:]):
+		node = f"<node>{scale(s)}{node}</node>"
+	node = scale(scales[0]) + node
+	if not channels:
+		return dae(geometry, node=node)
+	animation = _animation([_channel("t", "n/move", (0.0, 1.0), (0, 0, 0, 8, 0, 2), 3)], "move")
+	model = dae(geometry, node='<translate sid="move">0 0 0</translate>' + node)
+	return model.replace("<library_images>", f"<library_animations>{animation}</library_animations><library_images>")
+
+
+def _mirror_checks(run, tmp, fails):
+	import satasset_test
+	satasset_test.write_png(os.path.join(tmp, "dae-skin.png"), [[(x * 30, y * 30, 90, 255) for x in range(8)] for y in range(8)])
+
+	def made(name, model, *options):
+		_put(tmp, name, model)
+		symbol = name.split(".")[1]
+		r = run("mesh", name, f"m{symbol}.c", f"m{symbol}.h", "m", "--optimize", "pair", *options)
+		if r.returncode:
+			fails.append(f"a mirrored node, {name}: exit {r.returncode}: {r.stderr.strip()}")
+		return not r.returncode
+
+	for case, scales in MIRRORS.items():
+		# The file's front is +z: a normal goes by the inverse transpose, so it ends on the side the z axes' mirrors leave it
+		front = 65536 * math.prod(s[2] for s in scales)
+		for kind, geometry in MIRROR_GEOMETRIES.items():
+			for matrix in (False, True):
+				what = f"{case} mirrored, {kind}{', a matrix' if matrix else ''}"
+				if not (made("mirror.dae.dae", _mirrored_dae(scales, geometry, matrix))
+						and made("mirror.gltf.gltf", _mirrored_gltf(scales, kind != "plain"))):
+					continue
+				faces = _array(_text(tmp, "mdae.c"), "m_polygon_normals", 3)
+				if len(faces) != 1 or max(abs(g - w) for g, w in zip(faces[0], (0, 0, front))) > 2:
+					fails.append(f"a node with {what}: its face looks to {faces}, (0, 0, {front}) expected")
+				far = _far(tmp, "mdae.c", "mgltf.c", "m")
+				if far is None or far > 2:
+					fails.append(f"a node with {what}: {far} 65536ths from the glTF's, 2 at most expected")
+	# The same under an animation of the node: every frame's points, normals and faces
+	for case in ("one axis", "two axes", "three axes", "two in a chain"):
+		scales, options = MIRRORS[case], ("--animation", "move", "--animation-frames", "3")
+		if not (made("mirror.dae.dae", _mirrored_dae(scales, MIRROR_GEOMETRIES["triangles"], channels=True), *options)
+				and made("mirror.gltf.gltf", _mirrored_gltf(scales, True, channels=True), *options)):
+			continue
+		one, other = (Animated(_text(tmp, f"m{k}.c"), _text(tmp, f"m{k}.h"), "m") for k in ("dae", "gltf"))
+		far = max(abs(p - q) for name in ("points", "normals", "faces") for x, y in zip(getattr(one, name), getattr(other, name))
+			for v, w in zip(x, y) for p, q in zip(v, w))
+		if one.count != 3 or other.count != 3 or far > 2 or _polygons(_text(tmp, "mdae.c"), "m") != _polygons(_text(tmp, "mgltf.c"), "m"):
+			fails.append(f"an animated node with {case} mirrored: {far} 65536ths from the glTF's, 2 at most expected, or other faces")
+	# A skin's node doesn't count: mirrored, it gives the same mesh, its faces not turned a second time
+	held = '<node><translate>50 60 70</translate>'
+	arm = _arm_dae()
+	for name, model in (("skin", arm), ("held", arm.replace(held, held + "<scale>-1 1 1</scale>"))):
+		_put(tmp, f"{name}.dae", model)
+		r = run("mesh", f"{name}.dae", f"{name}.c", f"{name}.h", name, "--animation", "wave")
+		if r.returncode:
+			fails.append(f"a mirrored node holding a skin, {name}.dae: exit {r.returncode}: {r.stderr.strip()}")
+			return
+	if arm.count(held) != 1 or not _same(tmp, "skin", "held"):
+		fails.append("a mirrored node holding a skin: not the mesh it gives with the node not mirrored")
 
 
 # --- A glTF animated by its bones (#1084)
@@ -1180,6 +1292,7 @@ def check(run, tmp):
 	_refused_checks(run, tmp, fails)
 	_animation_checks(run, tmp, fails)
 	_placed_checks(run, tmp, fails)
+	_mirror_checks(run, tmp, fails)
 	_skin_checks(run, tmp, fails)
 	_dae_skin_checks(run, tmp, fails)
 	return fails
