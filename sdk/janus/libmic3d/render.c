@@ -374,7 +374,7 @@ static vdp1_cmdt_t *_inner_face_note(pipeline_t *pipeline,
 static const volatile uint16_t *_gouraud_table_at(vdp1_vram_t address);
 
 static void _pipeline_near_clip(pipeline_t *pipeline, uint32_t polygon_index);
-static uint32_t _clip_corners_project(pipeline_t *pipeline,
+static uint32_t _clip_corners_project(const pipeline_t *pipeline,
     const clip_corner_t **corners,
     clip_corner_t *made, int16_vec2_t *screen_points, int16_t *z_values);
 static bool _clip_backface_cull_test(const int16_vec2_t *screen_points,
@@ -391,10 +391,10 @@ static void _clip_quad_emit(pipeline_t *pipeline, uint32_t polygon_index,
 static void _clip_corners_load(pipeline_t *pipeline,
     uint32_t polygon_index,
     clip_corner_t *corners);
-static uint32_t _clip_corners_cut(pipeline_t *pipeline,
+static uint32_t _clip_corners_cut(const pipeline_t *pipeline,
     const clip_corner_t **corners,
     clip_corner_t *made);
-static uint32_t _clip_corners_cut_far(pipeline_t *pipeline,
+static uint32_t _clip_corners_cut_far(const pipeline_t *pipeline,
     const clip_corner_t **corners,
     clip_corner_t *made) __noinline __attribute__((cold));
 static uint32_t _clip_plane_cut_far(const clip_corner_t * const *in,
@@ -4416,7 +4416,7 @@ _pipeline_near_clip(pipeline_t *pipeline, uint32_t polygon_index)
  * when none, in corners: the ones given and, in made, the ones the cut makes.
  * made has room for CLIP_MADE_MAX, and the others for CLIP_CORNERS_MAX */
 static uint32_t
-_clip_corners_project(pipeline_t *pipeline,
+_clip_corners_project(const pipeline_t *pipeline,
     const clip_corner_t **corners, clip_corner_t *made,
     int16_vec2_t *screen_points, int16_t *z_values)
 {
@@ -4482,7 +4482,9 @@ _clip_fan_emit(pipeline_t *pipeline,
 {
     uint32_t quad[POLYGON_CORNERS];
 
-    if (__builtin_expect(pipeline->cut_both, 0) &&
+    /* The fan's first quad can have a side on the edge a plane made (#1227,
+     * #1230) */
+    if (pipeline->polygon.flags.use_texture && (count >= POLYGON_CORNERS) &&
         _clip_quad_choose(corners, screen_points, count, quad)) {
         _clip_quad_emit(pipeline, polygon_index, corners, screen_points,
             z_values, count, quad);
@@ -4500,25 +4502,27 @@ _clip_fan_emit(pipeline_t *pipeline,
     }
 }
 
-/* The quad of what is left of a textured face cut by both the near plane and
- * a guard plane that keeps the character along the face (#1227), each corner
- * its index in corners, A to D; false when no two opposite sides of the face
- * are left.
+/* The quad of what is left of a cut textured face, of four corners or more,
+ * that keeps the character along the face (#1227, #1230), each corner its
+ * index in corners, A to D; false when the fan's first quad keeps it already,
+ * or when no two opposite sides of the face are left.
  *
  * The VDP1 draws a character line by line between the quad's sides A-D and
  * B-C, so when what is left of the face's sides D-A and B-C are those two, each
  * column of the character is a line of the face; with A-B and D-C on the face's
- * it is the rows. The fan from the first corner of five put the character a
- * quarter turn round and off the face's lines. With both pairs left, the one
- * whose quad is larger on the screen leaves the less out of it */
+ * it is the rows. The fan from the first corner could put the character a
+ * quarter turn round or off the face's lines: with the near plane past A and B
+ * and then a guard, or with B or C alone cut off by one plane.
+ *
+ * The fan's first quad stays where it has two opposite sides of the face's in
+ * their places, A or D alone cut off and four corners in theirs (#1134): their
+ * commands don't change. Otherwise, with both pairs left, the one whose quad
+ * is larger on the screen leaves the less out of it, the columns' when they
+ * are as large */
 static bool
 _clip_quad_choose(const clip_corner_t * const *corners,
     const int16_vec2_t *screen_points, uint32_t count, uint32_t *quad)
 {
-    if (count < POLYGON_CORNERS) {
-        return false;
-    }
-
     /* The corner each side left starts from, count for none */
     uint32_t start[POLYGON_CORNERS] = { count, count, count, count };
 
@@ -4531,6 +4535,14 @@ _clip_quad_choose(const clip_corner_t * const *corners,
                 start[side] = i;
             }
         }
+    }
+
+    /* The fan's first quad is corners 0 to 3; its side from 3 back to 0 is one
+     * of the face's when both are on it */
+    if (((start[SIDE_AB] == 0) && (start[SIDE_CD] == 2)) ||
+        ((start[SIDE_BC] == 1) &&
+         ((corners[3]->sides & corners[0]->sides & (1U << SIDE_DA)) != 0))) {
+        return false;
     }
 
     const bool columns = (start[SIDE_DA] != count) && (start[SIDE_BC] != count);
@@ -4698,7 +4710,7 @@ _clip_corners_load(pipeline_t *pipeline,
  * G / d, and at |x| = guard and |y| = guard for the orthographic camera, guard
  * its G / s (#145) */
 static uint32_t
-_clip_corners_cut(pipeline_t *pipeline,
+_clip_corners_cut(const pipeline_t *pipeline,
     const clip_corner_t **corners, clip_corner_t *made)
 {
     const render_t * const render = __state.render;
@@ -4712,7 +4724,6 @@ _clip_corners_cut(pipeline_t *pipeline,
         perspective ? render->guard_slope_limit : render->guard_reach_limit;
 
     const clip_corner_t * const made_end = &made[CLIP_MADE_MAX];
-    const clip_corner_t * const made_first = made;
 
     const clip_corner_t *buffer[CLIP_CORNERS_MAX];
     fix16_t distances[CLIP_CORNERS_MAX];
@@ -4759,8 +4770,6 @@ _clip_corners_cut(pipeline_t *pipeline,
         out = corners;
     }
 
-    const clip_corner_t * const made_near = made;
-
     if (guard != CLIP_GUARD_NONE) {
         fix16_t reaches[CLIP_CORNERS_MAX];
 
@@ -4799,10 +4808,6 @@ _clip_corners_cut(pipeline_t *pipeline,
             past = _clip_guards_past(in, count, perspective, guard, reaches);
         }
     }
-
-    /* A plane that cuts makes corners (#1227) */
-    pipeline->cut_both =
-        textured && (made_near != made_first) && (made != made_near);
 
     if (in != corners) {
         for (uint32_t i = 0; i < count; i++) {
@@ -5668,7 +5673,7 @@ _clip_limit_calculate(uint32_t bound)
  * same corners bit for bit: the reach is fix16_mul's, and the shift of a span
  * is none */
 static uint32_t __noinline
-_clip_corners_cut_far(pipeline_t *pipeline,
+_clip_corners_cut_far(const pipeline_t *pipeline,
     const clip_corner_t **corners, clip_corner_t *made)
 {
     const render_t * const render = __state.render;
@@ -5680,8 +5685,6 @@ _clip_corners_cut_far(pipeline_t *pipeline,
     const fix16_t guard = perspective ? render->guard_slope : render->guard_reach;
 
     const clip_corner_t * const made_end = &made[CLIP_MADE_MAX];
-    const clip_corner_t * const made_first = made;
-    const clip_corner_t *made_near = made;
 
     const clip_corner_t *buffer[CLIP_CORNERS_MAX];
     int64_t distances[CLIP_CORNERS_MAX];
@@ -5724,14 +5727,7 @@ _clip_corners_cut_far(pipeline_t *pipeline,
 
         in = out;
         out = swap;
-
-        if (plane == 0) {
-            made_near = made;
-        }
     }
-
-    pipeline->cut_both =
-        textured && (made_near != made_first) && (made != made_near);
 
     if (in != corners) {
         for (uint32_t i = 0; i < count; i++) {

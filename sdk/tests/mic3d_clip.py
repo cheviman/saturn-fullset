@@ -11,12 +11,13 @@ Description:  libmic3d's cut of a face by the near plane and the guard planes wi
               its corners, colours, the side it shares with another face and the way round its character is. And it
               checks where each corner of a textured face cut by a plane is written (#1134, #1193): with each pair of
               neighbouring corners, or three corners, past the near plane and past each side of the guard, each corner of
-              the character that is left stays on its own. And it checks the quads of a textured face cut by both the near
-              plane and a guard (#1227): the first keeps two opposite sides on the face's, the character's A to D the way
-              round, and together they cover what is left.
-Version:      0.7.0
+              the character that is left stays on its own. And it checks the quads of a textured face cut with four corners or
+              more left (#1227, #1230), by the near plane, a guard or both: the first keeps two opposite sides on the
+              face's, the character's A to D the way round, together they cover what is left, and a face the fan drew
+              right keeps its quads.
+Version:      0.8.0
 Created:      22-12-2026
-Modified:     30-12-2026 (0.7.0: the quads of a face cut by the near plane and a guard, #1227); 29-12-2026 (0.6.0: one corner left, each of the four, #1193); 29-12-2026 (0.5.0: a textured face's corners in their places, #1134); 29-12-2026 (0.4.1: CTRL_COMMAND_MASK from display.h, #1165); 28-12-2026 (0.4.0: the limit an axis, down to the screen's own side, and the cut against one in exact
+Modified:     30-12-2026 (0.8.0: the same for a face cut by one plane alone, #1230); 30-12-2026 (0.7.0: the quads of a face cut by the near plane and a guard, #1227); 29-12-2026 (0.6.0: one corner left, each of the four, #1193); 29-12-2026 (0.5.0: a textured face's corners in their places, #1134); 29-12-2026 (0.4.1: CTRL_COMMAND_MASK from display.h, #1165); 28-12-2026 (0.4.0: the limit an axis, down to the screen's own side, and the cut against one in exact
               integers; 0.3.0: the limit the program sets, #1124); 23-12-2026
 Author:       Sebastian Toyos
 
@@ -25,8 +26,8 @@ Author:       Sebastian Toyos
 
 --control builds the cut without the tests of a far corner, as it was before #964 and #980: the far faces must then
 differ in both, or the check proves nothing. It also breaks the limit's cut in the ways of LIMIT_CONTROLS, one at a
-time: the check must see each. It takes out the choice of the quad by the face's sides (#1227): the faces cut by
-both planes must then be wrong. And it takes out the textured corners' places (#1134, #1193): the faces with A and B
+time: the check must see each. It takes out the choice of the quad by the face's sides (#1227): faces cut by the
+near plane alone, by a guard alone and by both must then be wrong. And it takes out the textured corners' places (#1134, #1193): the faces with A and B
 past a plane, and those with only C or only D left, must then be wrong, and no other.
 """
 
@@ -59,8 +60,8 @@ PIECES_TEST = "const bool far = ((far_bits & (PIECES_SPAN_BIAS << 1)) != 0);"
 PLACE_CALL = """out_count = _clip_corners_place(out, out_count, distances[2] >= 0,
             distances[3] >= 0);"""
 
-# The choice of a cut face's quad by its sides (#1227), taken out by --control.
-CHOOSE_TEST = "if (__builtin_expect(pipeline->cut_both, 0) &&"
+# The choice of a cut face's quad by its sides (#1227, #1230), taken out by --control.
+CHOOSE_TEST = "if (pipeline->polygon.flags.use_texture && (count >= POLYGON_CORNERS) &&"
 
 # The limit's cut (#1124), each way it is broken for --control: what it is, render.c's text and what replaces it.
 LIMIT_CONTROLS = (
@@ -218,7 +219,7 @@ def planes_of(camera, near, distance):
 	return planes
 
 
-def model(case):
+def model(case, planes=5):
 	"""The cut in Python's exact integers, as render.c states its arithmetic: each distance whole (a guard
 	plane's reach (guard w) >> 16, w = -z), a corner at t = dc / (dc - dn) of its edge, both shifted right
 	until the difference fits 32 bits, t toward zero in 16 bits, and each coordinate and channel
@@ -227,7 +228,7 @@ def model(case):
 	v = [tuple(k) for k in corners]
 	guard = None if camera == 1 and distance <= 2 * CLIP_GUARD else (CLIP_GUARD << 32) // distance
 	made = 0
-	for plane in range(1 if guard is None else 5):
+	for plane in range(1 if guard is None else planes):
 		d = []
 		for p in v:
 			if plane == 0:
@@ -842,6 +843,35 @@ def both_faces(rng, count):
 	return faces
 
 
+def turned_faces(rng, count):
+	"""Textured rectangles turned any way, near the eye and across the guard, so the near plane alone, a guard alone
+	and both cut them, at one corner or more (#1230). Each with its corners in the four places."""
+	def unit(v):
+		length = math.sqrt(dot(v, v))
+		return [c / length for c in v]
+
+	faces = []
+	for _ in range(count):
+		near_eye = rng.random() < 0.5
+		w = rng.uniform(0.4, 3.0) if near_eye else rng.uniform(2.0, 30.0)
+		reach = w * 160 / 256 * 10
+		centre = [rng.uniform(-reach, reach) * 0.7, rng.uniform(-reach, reach) * 0.7, -w]
+		if near_eye:
+			centre = [c * 0.2 for c in centre[:2]] + [centre[2]]
+		u = unit([rng.gauss(0, 1) for _ in range(3)])
+		v = [rng.gauss(0, 1) for _ in range(3)]
+		v = unit([a - dot(u, v) * b for a, b in zip(v, u)])
+		size = 2.0 ** rng.uniform(-1.0, 2.0) if near_eye else 2.0 ** rng.uniform(1.0, 7.0)
+		a, b = size * rng.uniform(0.4, 1.0), size * rng.uniform(0.4, 1.0)
+		shape = [[c + s * a * p + q * b * r for c, p, r in zip(centre, u, v)]
+			for s, q in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+		for turn in range(4):
+			corners = [tuple(raw(x) for x in shape[(k + turn) & 3]) + (raw(k), raw(31 - k), raw(k * 8))
+				for k in range(4)]
+			faces.append((5, 0, raw(160 / 256), raw(160), corners))
+	return faces
+
+
 def vector(a, b):
 	return [(b[n] - a[n]) / FIX16_ONE for n in range(3)]
 
@@ -891,57 +921,67 @@ def quads_wrong(corners, left, quads):
 		return "a quad turned the other way"
 	if abs(sum(areas) - whole) > slack:
 		return "the quads cover %.2f of %.2f" % (sum(areas) / 2, whole / 2)
-	columns = sides[1] and sides[3]
-	rows = sides[0] and sides[2]
-	if not columns and not rows:
+	if not (sides[1] and sides[3]) and not (sides[0] and sides[2]):
 		return None
+	# A quad on a shorter part of a side than sides counts is on it too, so both pairs are asked
 	a, b, c, d = quads[0]
-	kept = []
-	if columns:
-		kept.append(on_line(a, corners[3], corners[0]) and on_line(d, corners[3], corners[0])
-			and on_line(b, corners[1], corners[2]) and on_line(c, corners[1], corners[2])
-			and along(a, corners[3], corners[0]) > along(d, corners[3], corners[0])
-			and along(b, corners[1], corners[2]) < along(c, corners[1], corners[2]))
-	if rows:
-		kept.append(on_line(a, corners[0], corners[1]) and on_line(b, corners[0], corners[1])
-			and on_line(c, corners[2], corners[3]) and on_line(d, corners[2], corners[3])
-			and along(a, corners[0], corners[1]) < along(b, corners[0], corners[1])
-			and along(d, corners[2], corners[3]) > along(c, corners[2], corners[3]))
-	if not any(kept):
+	columns = (on_line(a, corners[3], corners[0]) and on_line(d, corners[3], corners[0])
+		and on_line(b, corners[1], corners[2]) and on_line(c, corners[1], corners[2])
+		and along(a, corners[3], corners[0]) > along(d, corners[3], corners[0])
+		and along(b, corners[1], corners[2]) < along(c, corners[1], corners[2]))
+	rows = (on_line(a, corners[0], corners[1]) and on_line(b, corners[0], corners[1])
+		and on_line(c, corners[2], corners[3]) and on_line(d, corners[2], corners[3])
+		and along(a, corners[0], corners[1]) < along(b, corners[0], corners[1])
+		and along(d, corners[2], corners[3]) > along(c, corners[2], corners[3]))
+	if not columns and not rows:
 		return "no two sides of the first quad are on the face's: %r" % [tuple(round(v / FIX16_ONE, 2) for v in p[:3])
 			for p in quads[0]]
 	return None
 
 
+def quads_of(line):
+	"""The quads of a line of mode 5: each four corners of six numbers."""
+	return [[tuple(line[q * 24 + k * 6:q * 24 + k * 6 + 6]) for k in range(4)] for q in range(len(line) // 24)]
+
+
 def check_quads(exe, exe_unchosen, count=600):
-	"""#1227: see quads_wrong. A face not cut by both planes is drawn with the same quads as without the choice."""
+	"""#1227, #1230: see quads_wrong. A textured face cut with four corners or more left is judged, whichever planes cut
+	it. One left with fewer, one not cut and one the fan drew right are drawn with the same quads as without the
+	choice."""
 	rng = random.Random(1227)
-	faces = both_faces(rng, count)
-	# And faces anywhere, most not cut by both
+	planar = both_faces(rng, count) + turned_faces(random.Random(1230), count * 4)
+	faces = list(planar)
+	# And faces anywhere, not in a plane: only what they are not to change
 	for camera, distance, near in cameras():
 		faces += [(5,) + random_face(rng, 8, camera, distance, near)[1:] for _ in range(500)]
 	new = run(exe, faces, textured=True, values=True)
 	old = run(exe_unchosen, faces, textured=True, values=True)
 	failures, others = [], []
-	both = judged = 0
+	judged = {name: [0, 0] for name in ("near alone", "guard alone", "both")}
 	for i, (face, got, was) in enumerate(zip(faces, new, old)):
-		if not got[0]:
-			if got != was:
-				others.append("face %d (%r), not cut by both: was %r, now %r" % (i, face, was, got))
-			continue
-		both += 1
 		left = model(face)
-		quads = [[tuple(got[1 + q * 24 + k * 6:7 + q * 24 + k * 6]) for k in range(4)] for q in range((len(got) - 1) // 24)]
-		# A face the exact cut and the 32-bit one leave nothing of, or a sliver
-		if i >= count * 4 + 4 or len(left) < 4 or not quads:
+		by_near = any(-p[2] < face[2] for p in face[4])
+		by_guard = left != model(face, 1)
+		# Faces out of a plane, and ones the exact cut and the 32-bit one leave nothing of
+		if len(left) < 4 or not (by_near or by_guard) or i >= len(planar) or not quads_of(got):
+			if (len(left) < 4 or not (by_near or by_guard)) and got != was:
+				others.append("face %d (%r), of %d corners: was %r, now %r" % (i, face, len(left), was, got))
 			continue
-		judged += 1
+		quads = quads_of(got)
+		# A first quad with a side of no length, two corners a plane's cut left together, can't be told right from wrong
+		first = quads_of(was)[0]
+		if (got != was and all(math.dist(first[k][:3], first[k - 1][:3]) > 0.05 * FIX16_ONE for k in range(4))
+				and quads_wrong(face[4], left, quads_of(was)) is None):
+			others.append("face %d (%r), right before: was %r, now %r" % (i, face, was, got))
+		name = "both" if by_near and by_guard else "near alone" if by_near else "guard alone"
+		judged[name][0] += 1
 		why = quads_wrong(face[4], left, quads)
 		if why:
-			failures.append("face %d, turn %d, cut by both: %s" % (i // 4, i % 4, why))
-	print("quads: %d faces, %d cut by both planes, %d of them judged, %d wrong; %d not cut by both drawn otherwise"
-		% (len(faces), both, judged, len(failures), len(others)))
-	return failures + others
+			judged[name][1] += 1
+			failures.append("face %d, cut by %s: %s" % (i, name, why))
+	print("quads: %d faces; cut with four corners or more left, %s; %d drawn otherwise for nothing" % (len(faces),
+		", ".join("%s %d judged %d wrong" % (name, n, bad) for name, (n, bad) in judged.items()), len(others)))
+	return failures + others, judged
 
 
 def limit_room():
@@ -982,10 +1022,11 @@ def main():
 				return 1
 			(base / "unchosen").mkdir(exist_ok=True)
 			unchosen = build(args.cc, base / "unchosen", False, unchosen=True)
-			unfixed = check_quads(unchosen, unchosen)
+			unfixed, judged = check_quads(unchosen, unchosen)
+			seen = all(bad > 0 for _, bad in judged.values())
 			print("control: the quad by the face's sides taken out: %s" % ("%d faces wrong, %s" % (len(unfixed), unfixed[0])
-				if unfixed else "FAILED, the check passes"))
-			if not unfixed:
+				if seen else "FAILED, the check passes for some planes: %r" % judged))
+			if not seen:
 				return 1
 			(base / "unplaced").mkdir(exist_ok=True)
 			moved = check_places(build(args.cc, base / "unplaced", False, unplaced=True))
@@ -1004,7 +1045,7 @@ def main():
 		unplaced = build(args.cc, base / "unplaced", False, unplaced=True)
 		(base / "unchosen").mkdir(exist_ok=True)
 		unchosen = build(args.cc, base / "unchosen", False, unchosen=True)
-		failures = (check_quads(now, unchosen) + check_far(now) + check_pieces(now) + check_same(old, now) + check_same_pieces(old, now)
+		failures = (check_quads(now, unchosen)[0] + check_far(now) + check_pieces(now) + check_same(old, now) + check_same_pieces(old, now)
 			+ check_limit(now, limit_room()) + check_places(now) + check_others(unplaced, now))
 		for f in failures[:10]:
 			print("  " + f)

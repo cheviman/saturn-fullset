@@ -143,9 +143,6 @@ typedef struct pipeline {
     /* The corners being cut have a colour each: the lights' or the face's own
      * Gouraud table's */
     bool corners_colored;
-    /* The textured corners being cut were cut by both the near plane and a
-     * guard plane, so their quad is chosen by the face's sides (#1227) */
-    bool cut_both;
     /* The character of the piece being drawn, NULL for a whole face, whose
      * character is its texture slot's (#147) */
     const texture_t *piece_texture;

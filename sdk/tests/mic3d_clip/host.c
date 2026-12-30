@@ -6,9 +6,9 @@
  *               it, or of each of its pieces. With "grid" it cuts every quad of a small grid and prints the most
  *               corners a cut left and made. With "textured" the faces it cuts are textured ones (#1134). Mode 5 gives the
  *               quads a textured face's cut is drawn with (#1227).
- * Version:      0.6.0
+ * Version:      0.7.0
  * Created:      22-12-2026
- * Modified:     30-12-2026 (0.6.0: the quads of a cut face, #1227); 29-12-2026 (0.5.0: textured faces, #1134); 28-12-2026 (0.4.0: the limit an axis, and its cut's corners with their tables' entries; 0.3.0: the
+ * Modified:     30-12-2026 (0.7.0: no flag beside the quads, #1230); 30-12-2026 (0.6.0: the quads of a cut face, #1227); 29-12-2026 (0.5.0: textured faces, #1134); 28-12-2026 (0.4.0: the limit an axis, and its cut's corners with their tables' entries; 0.3.0: the
  *               limit the program sets, #1124)
  *               24-12-2026 (0.2.1: the face being cut is given, no longer the renderer's, #1014); 23-12-2026
  * Author:       Sebastian Toyos
@@ -74,7 +74,6 @@ typedef struct {
         } flags;
     } polygon;
     bool corners_colored;
-    bool cut_both;
     const texture_t *piece_texture;
 } pipeline_t;
 
@@ -283,7 +282,6 @@ _fan_line(const clip_corner_t *face)
             ((int64_t)-scale * point->y) >> 32, INT16_MIN, INT16_MAX);
     }
 
-    printf("%d", _pipeline.cut_both);
     _clip_fan_emit(&_pipeline, 0, corners, screen_points, z_values, count);
     printf("\n");
 }
@@ -387,8 +385,8 @@ _inner_grid(void)
 /* A line: mode, three numbers, then each corner's x, y, z and three channels.
  * Mode 0 cuts by the planes, 1 calls the 64-bit cut itself, both with the
  * camera (0 perspective, 1 orthographic), near, and the view distance or the
- * orthographic size (raw fix16); mode 5 as 0, with "textured", gives 1 when
- * both the near plane and a guard cut it and then the quads it is drawn with;
+ * orthographic size (raw fix16); mode 5 as 0, with "textured", gives the quads
+ * it is drawn with;
  * mode 2 cuts into pieces, with columns, rows
  * and 0; mode 3 cuts by the program's limit, with the limit on x, the limit on
  * y, and CMDCTRL with CMDPMOD over it, x and y the screen point and the channels

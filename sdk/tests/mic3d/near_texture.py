@@ -14,9 +14,10 @@
 #               it, and the cost, the quads drawn and the VDP1 VRAM the pieces add. It fails when the pieces it
 #               recommends are not closer than the whole face in every case. --mode (#111) does it all in another
 #               display mode, a row of scene.h's scene_mode_cases.
-# Version:      0.3.0
+# Version:      0.4.0
 # Created:      21-11-2026
-# Modified:     01-12-2026
+# Modified:     30-12-2026 (0.4.0: a cut piece's quads as render.c chooses them, #1227, #1230),
+#               01-12-2026
 # Author:       Sebastian Toyos
 
 import argparse

@@ -10,15 +10,15 @@
 #               its projection s x, -s y; a command table of the program's own put in the sort by
 #               render_cmdt_insert, turned as a face is and, with Gouraud on, its table turned with it (#312);
 #               a textured face near the eye drawn as pieces of its character, each a face of its own (#147);
-#               a textured face cut by both the near plane and a guard plane, its first quad on two of the face's
-#               sides (#1227).
+#               a cut textured face's first quad on two of the face's sides (#1227, #1230).
 #               In any display mode (#111, display_mode): the VDP1's screen, its dots' shape, the rows its erase
 #               doesn't reach and the screen's dots a frame's dot covers, all from the two manuals' tables.
 #               It never reads libmic3d's output; mic3d.py (#109) and the model checks of #85 and #86 compare
 #               against it.
-# Version:      0.11.0
+# Version:      0.12.0
 # Created:      21-11-2026
-# Modified:     30-12-2026 (0.11.0: the quads of a textured face cut by both planes, #1227),
+# Modified:     30-12-2026 (0.12.0: the same quads for a textured face cut by one plane alone, #1230),
+#               30-12-2026 (0.11.0: the quads of a textured face cut by both planes, #1227),
 #               24-12-2026 (0.10.0: the pieces a caller picks face by face, #959),
 #               18-12-2026 (0.9.1: the back face test of a whole quad by its area, #889)
 # Author:       Sebastian Toyos
@@ -133,6 +133,9 @@ CHANNEL_MASK = 0x1F
 # different sides: libmic3d's view-space points carry a few 1/65536 of error.
 #? A bound, like the slacks above: a scene within it is refused, never passed wrong.
 CLIP_SLACK = 0.01
+# How far, in dots, libmic3d's screen point of a cut face's corner can be from the model's: it floors to a whole dot, and
+# fix16 moves it by less than the other half.
+CUT_DOT_SLACK = 1.5
 # The CPU's divider (SH7604 Hardware Manual, division unit): libmic3d's fix16 quotient d / z must fit 32
 # bits, so |z| must be past d / 32768.
 DIVIDE_LIMIT = 32768
@@ -429,19 +432,17 @@ def fan_pieces(n):
 
 
 def cut_pieces(views, planes, to_screen):
-	"""How render.c _clip_fan_emit puts a textured face's cut out as quads: fan_pieces, but when both the near
-	plane and a guard plane cut it (#1227), first the quad with two opposite sides on the face's (D-A and B-C,
-	or A-B and D-C, the larger on the screen when both are left), then what is left beyond each of its sides as a
-	fan of its own. views are the face's corners in view space. Returns the pieces, indices into what
-	clip_polygon(views, planes) leaves."""
+	"""How render.c _clip_fan_emit puts a textured face's cut out as quads: fan_pieces when its first quad has two
+	opposite sides on the face's already, or none are left; else (#1227, #1230) first the quad with two opposite
+	sides on the face's (D-A and B-C, or A-B and D-C, the larger on the screen when both are left), then what is
+	left beyond each of its sides as a fan of its own. views are the face's corners in view space. Returns the pieces, indices
+	into what clip_polygon(views, planes) leaves."""
 	# A corner's sides as attributes, 1.0 on one: a corner made has 1.0 only where both its ends do
 	corners = [(tuple(p), tuple(1.0 if s in (k, (k + 3) & 3) else 0.0 for s in range(CORNERS)))
 		for k, p in enumerate(views)]
-	near_cut = clip_polygon(corners, planes[:1])
 	left = clip_polygon(corners, planes)
 	count = len(left)
-	if not (count >= CORNERS and any(planes[0](p) < 0 for p in views)
-			and any(plane(p) < 0 for p, _ in near_cut for plane in planes[1:])):
+	if count < CORNERS:
 		return fan_pieces(count)
 	start = [None] * CORNERS
 	for i in range(count):
@@ -449,6 +450,8 @@ def cut_pieces(views, planes, to_screen):
 			if left[i][1][s] == 1.0 and left[(i + 1) % count][1][s] == 1.0:
 				start[s] = i
 	ab, bc, cd, da = start
+	if (ab == 0 and cd == 2) or (bc == 1 and left[3][1][3] == 1.0 and left[0][1][3] == 1.0):
+		return fan_pieces(count)
 	quads = []
 	if da is not None and bc is not None:
 		quads.append([(da + 1) % count, bc, (bc + 1) % count, da])
@@ -461,9 +464,23 @@ def cut_pieces(views, planes, to_screen):
 	def area(quad):
 		return abs(sum(pts[a][0] * pts[b][1] - pts[b][0] * pts[a][1] for a, b in zip(quad, quad[1:] + quad[:1])))
 
-	quads.sort(key=area, reverse=True)
-	if len(quads) == 2 and area(quads[0]) - area(quads[1]) < 0.02 * area(quads[0]):
-		raise Undecidable("a cut face's two quads are as large as each other on the screen")
+	def told_apart(one, other):
+		"""Whether libmic3d's dots, each within CUT_DOT_SLACK of the model's, give the same quad as the larger."""
+		slope = {}
+		for quad, way in ((one, 1), (other, -1)):
+			turn = sum(pts[a][0] * pts[b][1] - pts[b][0] * pts[a][1] for a, b in zip(quad, quad[1:] + quad[:1]))
+			way = way if turn >= 0 else -way
+			for k, i in enumerate(quad):
+				before, after = pts[quad[k - 1]], pts[quad[(k + 1) % CORNERS]]
+				x, y = slope.get(i, (0.0, 0.0))
+				slope[i] = (x + way * (after[1] - before[1]), y + way * (before[0] - after[0]))
+		return area(one) - area(other) > CUT_DOT_SLACK * sum(abs(x) + abs(y) for x, y in slope.values())
+
+	# Of four corners the two are the same polygon, and render.c takes the columns'; of more, the larger
+	if count > CORNERS:
+		quads.sort(key=area, reverse=True)
+		if len(quads) == 2 and not told_apart(quads[0], quads[1]):
+			raise Undecidable("a cut face's two quads are as large as each other on the screen")
 	pieces = [quads[0]]
 	for k in range(CORNERS):
 		first, last = quads[0][k], quads[0][(k + 1) % CORNERS]
