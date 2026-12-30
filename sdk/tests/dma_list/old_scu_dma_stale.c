@@ -5,11 +5,15 @@
  *                  __scu_dma_init is the one that sets the handlers, so it is the one renamed here and given back
  *                  with the old handlers. The file is linked instead of the archive's, whose every function it
  *                  defines.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      17-12-2026
- *    Modified:     17-12-2026
+ *    Modified:     30-12-2026 (0.1.1: built with the asserts, as the library is, #1149)
  *    Author:       Sebastian Toyos
  */
+
+/* The library's build keeps its asserts, and its other files call what scu_dma.c defines only with them
+ * (__scu_dma_refused, #1149): without it here the archive's scu_dma.c would be linked too */
+#undef NDEBUG
 
 /* The declarations under the old names come first, so the rename below leaves them */
 #include <scu/dma.h>
