@@ -176,6 +176,28 @@ static bool _vdp2_late;
 /* #1147. Whether the last V-blank-in's handler applied a commit: vdp2_sync_committed() */
 static volatile bool _vdp2_committed;
 
+/* #1211. vdp1_sync_late_set()'s option. Reached through this pointer alone, which only that function sets: a program that
+ * doesn't call it links none of the option's code, and pays a look at the pointer where the option has a step */
+typedef struct vdp1_late_ops {
+    /* VDP1's sprite draw end: the change of a list that ended in this V blank, if there is time */
+    void (*draw_end)(void);
+    /* The V-blank-in's, too late for VBE: true when it asked for the change without it */
+    bool (*vblank)(bool commit_now);
+    /* vdp1_sync_render()'s: the covering polygon of the list about to be drawn */
+    void (*cover)(void);
+} vdp1_late_ops_t;
+
+static const vdp1_late_ops_t *_vdp1_late_ops;
+
+static struct {
+    vdp1_sync_late_t config;
+    /* The changes taken in the V blank their list ended in: vdp1_sync_change_blank_get() */
+    volatile uint32_t count;
+    bool on;
+    /* A change has gone without its erase: the next list covers the whole screen */
+    volatile bool uncovered;
+} _vdp1_late;
+
 static scu_dma_handle_t _vdp1_dma_handle;
 static scu_dma_handle_t _vdp1_orderlist_dma_handle;
 static scu_dma_handle_t _vdp1_stride_dma_handle;
@@ -348,6 +370,9 @@ _vdp1_change_requested(void)
 }
 
 static void _vdp1_mode_auto_dma(void);
+/* #914's, also below, and #1211's */
+extern void __loading_vblank_in(void) __weak;
+void _vdp2_sync_commit_wait(void);
 static void _vdp1_mode_auto_sync_render(void);
 static void _vdp1_mode_auto_sprite_end(void);
 static bool _vdp1_mode_auto_vblank_in(void);
@@ -418,6 +443,7 @@ static void _vdp1_change_display_ask(void);
 static void __noinline _vdp1_change_commit_check(void);
 
 static void _vdp1_sprite_end_claim(void);
+static void _vdp2_sync_commit(void);
 static void _vdp1_sprite_end_release(void);
 static void _vdp1_sprite_end_handler(void);
 
@@ -728,6 +754,8 @@ _vdp1_interval_state_set(uint8_t mode, uint8_t frame_rate)
     _state.vdp1.change_late = 0;
     _state.vdp1.change_owed = VDP1_CHANGE_OWED_NONE;
     _state.vdp1.erase_asked = 0;
+    /* #1211. The setter's change erases */
+    _vdp1_late.uncovered = false;
 
     if (mode == VDP1_INTERVAL_MODE_AUTO) {
         return;
@@ -880,7 +908,7 @@ vdp1_sync_change_set(vdp1_sync_change_t change)
 
     _vdp1_change_late_count = 0;
 
-    if (change != VDP1_SYNC_CHANGE_DRAWN) {
+    if ((change != VDP1_SYNC_CHANGE_DRAWN) || _vdp1_late.on) {
         _vdp1_sprite_end_claim();
     } else {
         _vdp1_sprite_end_release();
@@ -1026,6 +1054,7 @@ vdp1_sync_cmdt_stride_put(const void *buffer, uint16_t count,
 #define VDP1_VCNT_END       512
 /* The least lines of a field, NTSC's */
 #define VDP1_FIELD_LINES    262
+#define VDP1_FIELD_LINES_PAL 312
 /* A count that goes back by more than this is a new field: the jump takes the
  * count below back by a line on NTSC and by about fifty on PAL */
 #define VDP1_VCNT_BACK      100
@@ -1134,6 +1163,11 @@ vdp1_sync_render(void)
 
     /* #1106. The list put may jump into commands still on their way */
     _vdp1_unread_wait();
+
+    /* #1211. Before the draw starts, and after the transfer, which writes the polygon as the program made it */
+    if (_vdp1_late_ops != NULL) {
+        _vdp1_late_ops->cover();
+    }
 
     _vdp1_sync_render_call();
 
@@ -2074,7 +2108,10 @@ _vdp1_change_vblank_ask(bool commit_now)
     }
 
     if (!ask) {
-        _state.vdp1.change_owed = VDP1_CHANGE_OWED_ERASE;
+        /* #1211. The blank may still have time for a change with no erase */
+        if ((_vdp1_late_ops == NULL) || !_vdp1_late_ops->vblank(commit_now)) {
+            _state.vdp1.change_owed = VDP1_CHANGE_OWED_ERASE;
+        }
     } else if (!_vdp1_change_ask(commit_now) && (_state.vdp1.change_late != 0)) {
         /* A handler so late that it wrote in the display: the change comes at that field's end (#437) */
         _vdp1_change_late_count++;
@@ -2274,9 +2311,240 @@ _vdp1_sprite_end_handler(void)
      * vdp2_sync() after it, or the V-blank-in, asks for its change */
     _vdp1_change_display_ask();
 
+    /* #1211. In the V blank, where the call above asks for nothing */
+    if (_vdp1_late_ops != NULL) {
+        _vdp1_late_ops->draw_end();
+    }
+
     if (_vdp1_sprite_end_previous != NULL) {
         _vdp1_sprite_end_previous();
     }
+}
+
+/* #1211. A list that ends just after V-blank-in: the console still takes FCM and FCT written in that V blank (#604),
+ * though not VBE, which it looked at in the first line (VDP1_VBE_DOTS, #977). vdp1_sync_late_set() asks for the change
+ * there, without the erase, and the next list covers the whole screen (#1034).
+ *
+ * How late: the console changes on a write anywhere in the V blank, its last line included (#604, measured at 224 lines on
+ * NTSC). The write is asked for while the blank has VDP1_LATE_LINES_LEFT lines left, the one under the beam counted: one
+ * line whole after it, for what is between the look and the write. With lines of the field counted from the display's
+ * first: V-blank-in at 224 or 240 (256 on PAL) and a field of 263 lines on NTSC, 313 on PAL (ST-013-R3, Table 4.4), so
+ * the latest line is 261 or 311, or 260 and 310 in interlace's shorter field:
+ *
+ *     lines       NTSC 224   NTSC 240   PAL 224   PAL 240   PAL 256
+ *     after V-blank-in, the latest one: 37         21        87        71        55
+ *
+ * (a line is some 63.6 us). Past the V counter's jump, which reads the field's last lines as up to 511 (#604's VCNT 224
+ * to 232, then 489 to 511), the lines left are 512 less the count.
+ *? #1211: only 224 lines on NTSC have been measured on the console (#604). The other modes are the rule's. */
+#define VDP1_LATE_LINES_LEFT   2
+/* VDP1_SYNC_CHANGE_TOGETHER's registers and splits, sent by the SCU after the change is asked for: 0x120 bytes of the
+ * registers, far under a line
+ *? #1211: a line is more than the console needs, and isn't measured */
+#define VDP1_LATE_REGS_LINES   1
+
+/* Whether the V blank is under way, with lines_left of it at least, the current one included. Not with the exclusive
+ * monitor's lines, nor with a Stunner, whose shot a latch would drop (_vdp1_vbe_blank_write) */
+static bool
+_vdp1_late_blank_left(uint32_t lines_left)
+{
+    volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
+
+    const uint16_t tvmd = _state_vdp2()->shadow_regs.tvmd;
+
+    if (((__vdp2_exten & VDP2_EXTEN_EXLTEN) != 0) || ((tvmd & VDP2_TVMD_EXCLUSIVE) != 0)) {
+        return false;
+    }
+
+    /* With EXLTEN at 0, EXTEN's read latches both counters (ST-058-R2, EXTEN) */
+    (void)vdp2_ioregs->exten;
+
+    uint32_t line = vdp2_tvmd_vcount_get();
+
+    (void)vdp2_tvmd_tvstat_get();
+
+    __vdp2_tvstat_latched &= ~VDP2_TVSTAT_EXLTFG;
+
+    /* In double-density interlace VCNT holds the line a bit up (vdp2_tvmd_vcount_wait) */
+    if (((tvmd >> VDP2_TVMD_LSMD_SHIFT) & VDP2_TVMD_LSMD_MASK) == VDP2_TVMD_LSMD_DOUBLE) {
+        line >>= 1;
+    }
+
+    if (line < (uint32_t)(VDP2_TVMD_LINES_MIN + (tvmd & VDP2_TVMD_LINES_MASK))) {
+        return false;
+    }
+
+    /* The shorter of interlace's two fields */
+    const uint32_t field_lines = (vdp2_tvmd_tv_standard_get() == VDP2_TVMD_TV_STANDARD_PAL)
+        ? VDP1_FIELD_LINES_PAL : VDP1_FIELD_LINES;
+
+    const uint32_t left = (line >= VDP1_VCNT_JUMPED) ? (VDP1_VCNT_END - line) : (field_lines - line);
+
+    return (left >= lines_left);
+}
+
+/* Asks for the change of the list that has ended, without VBE, if this V blank has time for it. With interrupts masked */
+static bool
+_vdp1_late_take(bool commit_now)
+{
+    const bool together = _vdp2_together() && ((_state.flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC);
+
+    const uint32_t lines = VDP1_LATE_LINES_LEFT +
+        (together ? (VDP1_LATE_REGS_LINES + _vdp1_late.config.commit_lines) : 0);
+
+    if (!_vdp1_late.on || !_vdp1_late_blank_left(lines)) {
+        return false;
+    }
+
+    /* A change whose erase FCM alone made a field before, or one that never erases, leaves nothing to cover */
+    if ((_state.vdp1.fb_mode == VDP1_FB_MODE_ERASE_CHANGE) && (_state.vdp1.erase_asked == 0)) {
+        _vdp1_late.uncovered = true;
+    }
+
+    (void)_vdp1_change_ask(commit_now);
+
+    _vdp1_late.count++;
+
+    return true;
+}
+
+/* VDP1_SYNC_CHANGE_TOGETHER's commit, applied in the blank its V-blank-in left it for: what the handler does with it */
+static void
+_vdp1_late_commit(void)
+{
+    _vdp2_sync_commit();
+    _vdp2_sync_commit_wait();
+
+    if (__vdp2_split_vblank_in != NULL) {
+        __vdp2_split_vblank_in();
+    }
+
+    if (__loading_vblank_in != NULL) {
+        __loading_vblank_in();
+    }
+
+    _vdp2_committed = true;
+    _state.flags &= ~SYNC_FLAG_VDP2_SYNC;
+
+    if (_vdp1_late.config.committed != NULL) {
+        _vdp1_late.config.committed(_vdp1_late.config.work);
+    }
+}
+
+/* VDP1's sprite draw end in the V blank, past its V-blank-in, which comes first (a higher level) and found the list
+ * drawing. Masked, and the render callback with it, as the V-blank-in handler calls it: a VBLANK-OUT taken inside would
+ * leave the sync to the next one */
+static void
+_vdp1_late_draw_end(void)
+{
+    const uint32_t sr_mask = cpu_intc_mask_get();
+    cpu_intc_mask_set(15);
+
+    const uint8_t state_vdp1_flags = _state.vdp1.flags;
+
+    bool take = (_state.vdp1.interval_mode == VDP1_INTERVAL_MODE_VARIABLE) &&
+        ((_state.flags & SYNC_FLAG_VDP1_SYNC) == SYNC_FLAG_VDP1_SYNC) &&
+        ((state_vdp1_flags & (VDP1_FLAG_REQUEST_COMMIT_LIST | VDP1_FLAG_REQUEST_CHANGE)) ==
+         VDP1_FLAG_REQUEST_COMMIT_LIST) &&
+        (((state_vdp1_flags & VDP1_FLAG_LIST_COMMITTED) == VDP1_FLAG_LIST_COMMITTED) ||
+         vdp1_transfer_status_get().cef);
+
+    /* The commit the change waits for, if it waits for one (#906, #1147) */
+    bool commit_now = false;
+
+    if (_state.vdp1.change_commit != 0) {
+        if (_state.vdp1.change_together != 0) {
+            commit_now = ((_state.flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC);
+            take = take && commit_now;
+        } else {
+            /* The commit went over the list while it drew. The one this blank applied is not late */
+            commit_now = _vdp2_committed;
+            take = take && (_state.vdp1.change_owed == VDP1_CHANGE_OWED_DRAWING);
+        }
+    } else if (_state.vdp1.frame_rate != 0) {
+        /* The V-blank-in that found the list drawing counted its field: the cap is judged as it judged it */
+        take = take && (_state.vdp1.frame_count > _state.vdp1.frame_rate);
+    }
+
+    if (take && _vdp1_late_take(commit_now)) {
+        if ((_state.vdp1.flags & VDP1_FLAG_LIST_COMMITTED) != VDP1_FLAG_LIST_COMMITTED) {
+            _vdp1_sprite_end_call();
+        }
+
+        if (_vdp2_together() && ((_state.flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC)) {
+            _vdp1_late_commit();
+        }
+    }
+
+    cpu_intc_mask_set(sr_mask);
+}
+
+/* The covering polygon's two top corners, in the list about to be drawn: at the screen's first row when the buffer it
+ * draws into wasn't erased, at the erase's last row otherwise. Both are written each time, whatever the program's
+ * transfer left there */
+static void
+_vdp1_late_cover(void)
+{
+    const bool uncovered = _vdp1_late.uncovered;
+
+    _vdp1_late.uncovered = false;
+
+    /* The other modes' lists are the program's: in the automatic one the VDP1 is drawing this one */
+    if ((_state.vdp1.interval_mode == VDP1_INTERVAL_MODE_VARIABLE) &&
+        (_vdp1_late.config.cover_index != VDP1_SYNC_LATE_SELF_CLEARING)) {
+        volatile vdp1_cmdt_t * const cmdt =
+            (volatile vdp1_cmdt_t *)VDP1_VRAM(_vdp1_late.config.cover_index * sizeof(vdp1_cmdt_t));
+
+        const int16_t top =
+            (int16_t)((uncovered ? 0 : __vdp1_erase_cover_top_get()) - _vdp1_late.config.cover_origin.y);
+
+        cmdt->cmd_ya = top;
+        cmdt->cmd_yb = top;
+    }
+
+    /* Turned off with a list still to cover: that was it */
+    if (!_vdp1_late.on) {
+        _vdp1_late_ops = NULL;
+    }
+}
+
+void
+vdp1_sync_late_set(const vdp1_sync_late_t *late)
+{
+    static const vdp1_late_ops_t ops = {
+        .draw_end = _vdp1_late_draw_end,
+        .vblank   = _vdp1_late_take,
+        .cover    = _vdp1_late_cover
+    };
+
+    const uint32_t sr_mask = cpu_intc_mask_get();
+    cpu_intc_mask_set(15);
+
+    _vdp1_late.on = (late != NULL);
+    _vdp1_late.count = 0;
+
+    if (late != NULL) {
+        _vdp1_late.config = *late;
+        _vdp1_late_ops = &ops;
+
+        _vdp1_sprite_end_claim();
+    } else {
+        if (!_vdp1_late.uncovered) {
+            _vdp1_late_ops = NULL;
+        }
+
+        if (_state.vdp1.change_commit == 0) {
+            _vdp1_sprite_end_release();
+        }
+    }
+
+    cpu_intc_mask_set(sr_mask);
+}
+
+uint32_t
+vdp1_sync_change_blank_get(void)
+{
+    return _vdp1_late.count;
 }
 
 static void
@@ -2464,6 +2732,7 @@ extern void __cd_read_vblank_in(uint16_t vblank_in_frc) __weak;
 
 // #914. liblayer2d's loading screen (loading.h), linked only by a program that uses it: no callback of the program's
 // is taken for it.
+/* Declared with the late option above too */
 extern void __loading_vblank_in(void) __weak;
 
 /* #1182. liblayer2d's draw_list_show() in the automatic interval: writes table 0's CMDLINK here, and true when it did.

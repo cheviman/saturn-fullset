@@ -3,9 +3,9 @@
  *    Description:  The rows of the screen the variable mode's V-blank erase is sure to reach in the display mode in
  *                  use, and the polygon that covers the rest as a list's first drawing command (#924), for libgame2d,
  *                  libmic3d and any program on vdp1_sync alone.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     29-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Moved from libmic3d's display.c (#111, #381), which worked it out for its own clear polygon, as libgame2d did with
@@ -141,6 +141,20 @@ _rows_get(const screen_t *screen)
 
 	// The erase's rows are the frame buffer's; in double-density interlace each holds every other row of the list's
 	return (uint16_t)(screen->double_density ? (rows * 2) : rows);
+}
+
+/* #1211. The row vdp1_sync_erase_cover_set()'s polygon starts at: the first the erase doesn't reach, or the last one of
+ * the screen where it reaches every row */
+uint16_t
+__vdp1_erase_cover_top_get(void)
+{
+	screen_t screen;
+
+	_screen_get(&screen);
+
+	const uint16_t rows = _rows_get(&screen);
+
+	return (uint16_t)((rows < screen.height) ? rows : (screen.height - 1));
 }
 
 uint16_t
