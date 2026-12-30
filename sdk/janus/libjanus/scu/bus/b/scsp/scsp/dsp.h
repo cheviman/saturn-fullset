@@ -2,9 +2,10 @@
  *    Name:         dsp.h
  *    Description:  A program of the program's own for the SCSP's DSP, an echo or any other effect: loading it, the sound RAM
  *                  its ring buffer takes, and how much of each slot goes in and of each output comes out (#1019)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      25-12-2026
- *    Modified:     25-12-2026
+ *    Modified:     30-12-2026 (0.2.0: the ring's silent word, TEMP and MEMS cleared at a load, each step's
+ *                  accesses written last, #1238)
  *    Author:       Sebastian Toyos
  *
  *    The path of a sound through the DSP (SCSP User's Manual ST-077-R2, 4.2): a slot sends to one of the 16 inputs the DSP
@@ -44,6 +45,11 @@ __BEGIN_DECLS
 #define SCSP_DSP_LEVEL_MAX		7
 /// @brief For scsp_dsp_program_load(): the program doesn't use sound RAM.
 #define SCSP_DSP_RING_NONE		0xFFFFFFFFUL
+/// @brief The ring's silent word for a program that reads it as floats (steps without NOFL): there 0000H isn't silence but
+/// half of full scale.
+//? The float format, a sign, 4 bits of exponent and 11 of mantissa, is the native emulator's (integerADspFloat(0) is this
+//? word and dspFloatAInteger(0000H) is 400000H of 24 bits): ST-077-R2 doesn't give it and the console hasn't been asked.
+#define SCSP_DSP_RING_SILENCE_FLOAT	0x6000
 
 /// @brief A program for the DSP. Each part is the words of its registers as they are, the first one's first; what isn't
 /// given of a part is 0, and a step of zeros does nothing.
@@ -63,10 +69,29 @@ typedef struct scsp_dsp_program {
 	/// @brief RBL, the ring buffer's length, 0 to SCSP_RBL_MAX: SCSP_RING_BUFFER_BYTES(rbl) bytes, 16 KB at 0. At 44,100
 	/// samples a second and a word each, 8192 words are 186 ms of echo.
 	uint8_t rbl;
+	/// @brief The word the ring is cleared with: what the program reads as silence. 0, the value left out, for one that reads
+	/// it as it is (NOFL); SCSP_DSP_RING_SILENCE_FLOAT for one that reads floats; scsp_dsp_program_ring_silence_get() says
+	/// which from the steps. Not looked at with SCSP_DSP_RING_NONE.
+	uint16_t ring_silence;
 } scsp_dsp_program_t;
 
+/// @brief The ring's silent word by a program's own steps.
+/// @chip SCSP (DSP program)
+/// @details For a program that comes from a file and doesn't say it. A program that reads the ring both ways has no word
+/// silent for both: this is the floats'.
+/// @param program Its steps and step_count are read, by words, so they may be in sound RAM.
+/// @return SCSP_DSP_RING_SILENCE_FLOAT if a step reads the ring as a float, 0 if none does or the steps can't be read.
+///
+/// ### Example
+/// @code{.c}
+/// extern scsp_dsp_program_t effect;
+/// effect.ring_silence = scsp_dsp_program_ring_silence_get(&effect);
+/// @endcode
+uint16_t scsp_dsp_program_ring_silence_get(const scsp_dsp_program_t *program);
+
 /* The order is what keeps sound RAM safe: the DSP is stopped first, then RBL and RBP say where the ring is, the ring is
- * cleared (what was there would be heard as the first echoes), COEF and MADRS go in, and the steps last.
+ * cleared (what was there would be heard as the first echoes), TEMP and MEMS too (what the program before left), COEF and
+ * MADRS go in, and the steps last, each with its word of sound RAM's accesses after its other three.
  *
  * Checked: the counts, that the ring is on RBP's boundary and inside sound RAM, and, with SCSP_DSP_RING_NONE, that no step
  * writes sound RAM. Not checked: an address of a step that doesn't go round the ring (TABLE), which reaches 128 KB from the
@@ -75,10 +100,13 @@ typedef struct scsp_dsp_program {
  * //? The manual says what COEF, MADRS and MPRO are and not the bits of a step: the one that writes sound RAM is where the
  * native emulator reads it (scsp_cd_level.c), which runs the commercial games' programs. */
 /// @brief Loads a program into the SCSP's DSP and starts it, in the place of the one that was there.
-/// @chip SCSP (DSP program, COEF, MADRS, RBL and RBP) and the ring buffer's sound RAM, which it clears
+/// @chip SCSP (DSP program, COEF, MADRS, TEMP, MEMS, RBL and RBP) and the ring buffer's sound RAM
 /// @details Call it after scsp_init() or scsp_sound_init(), which stop the DSP and forget its program. It needs no sound
 /// driver. Its parts may be in sound RAM: they are read by words. scsp_dsp_stop() takes the program out; the returns stay as
 /// they were.
+/// The ring is filled with the program's ring_silence, and TEMP and MEMS with 0: a program that wants words of its own in
+/// MEMS writes them after the load. EFREG is left as it was: an output the new program doesn't write holds what the one
+/// before left there.
 /// While the steps are being written the outputs aren't right (ST-077-R2 p. 81): a program that changes one effect for
 /// another sets its returns to 0 before (scsp_sound_dsp_return_set(), then scsp_sound_sync()) and gives them back after,
 /// and so does one that takes its effect out.

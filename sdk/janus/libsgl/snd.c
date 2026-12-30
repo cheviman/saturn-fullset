@@ -1,9 +1,10 @@
 /**
  *    Name:         snd.c
  *    Description:  SGL's sound start and the CD's sound (#935): slInitSound and SND's functions, from spec/sgl/sound.md
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      24-12-2026
- *    Modified:     25-12-2026 (0.4.0: high holds the low notes, and a stop keeps the levels, as SGL's do, #1052);
+ *    Modified:     30-12-2026 (0.4.1: an effect that reads its ring as floats finds silence in it, #1238);
+ *                  25-12-2026 (0.4.0: high holds the low notes, and a stop keeps the levels, as SGL's do, #1052);
  *                  25-12-2026 (0.3.0: the DSP effects of the program's own, over scsp/dsp.h, #1019);
  *                  24-12-2026 (0.2.0: the CD's level, over Janus's scsp/cd_level.h, #1005)
  *    Author:       Sebastian Toyos
@@ -228,7 +229,7 @@ _effect_run(void)
 		return;
 	}
 
-	const scsp_dsp_program_t program = {
+	scsp_dsp_program_t program = {
 		.coef = SOUND_RAM(_effect + EFFECT_COEF),
 		.madrs = SOUND_RAM(_effect + EFFECT_MADRS),
 		.steps = SOUND_RAM(_effect + EFFECT_MPRO),
@@ -238,6 +239,9 @@ _effect_run(void)
 		.rbl = (*SOUND_RAM(_effect + EFFECT_RBL) >> EFFECT_RBL_SHIFT) & SCSP_RBL_MASK
 	};
 
+	/* The effect's header doesn't say how its ring is read: its steps do. //? What SGL's driver leaves in the ring of an
+	 * effect it loads isn't measured; this is what the program reads as silence. */
+	program.ring_silence = scsp_dsp_program_ring_silence_get(&program);
 	(void)scsp_dsp_program_load(&program, _ring);
 }
 
