@@ -2,9 +2,9 @@
  *    Name:         malloc_rule.c
  *    Description:  malloc, free and realloc by the program's rule (#1202, mm/malloc_rule.h), in place of the weak ones
  *                  of malloc.c, free.c and realloc.c.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     30-12-2026 (0.1.1: errno ENOMEM when no memory gives the block, #1231), 29-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -152,7 +152,8 @@ malloc(size_t n)
 		}
 	}
 
-	return NULL;
+	// A list that ends before any memory has no heap to say ENOMEM (#1231).
+	return tlsf_no_memory(n);
 }
 
 void __used
@@ -222,5 +223,5 @@ realloc(void *old, size_t n)
 	}
 
 	// Every listed memory is full, or the block's own isn't listed: one that doesn't grow still fits where it is.
-	return (n <= held) ? _zone_realloc(stay, old, n) : NULL;
+	return (n <= held) ? _zone_realloc(stay, old, n) : tlsf_no_memory(n);
 }

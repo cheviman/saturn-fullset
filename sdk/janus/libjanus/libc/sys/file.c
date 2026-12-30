@@ -113,7 +113,7 @@ open(const char *path, int flags, ...)
 			sector_buffer_t * const buffer = malloc(sizeof(*buffer));
 
 			if (buffer == NULL) {
-				errno = ENOMEM; // Janus's malloc() leaves errno as it was
+				errno = ENOMEM; // Janus's malloc() sets it (#1231); a program's own may not
 				return -1;
 			}
 

@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <errno.h>
 #include <limits.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -348,7 +349,9 @@ align_ptr(const void *ptr, size_t align)
 }
 
 /* Adjust an allocation size to be aligned to word size, and no smaller than
- * internal minimum. */
+ * internal minimum. 0 only for 0: a size no block can have, or one that wraps when it is aligned, gives
+ * block_size_max, which no list holds. It was 0 too, so that realloc(p, 1 GB) took it for a smaller block, cut
+ * p's to nothing and returned p, and malloc(SIZE_MAX) returned the smallest block (#1231). */
 static size_t
 adjust_request_size(size_t size, size_t align)
 {
@@ -358,10 +361,9 @@ adjust_request_size(size_t size, size_t align)
         const size_t aligned = align_up(size, align);
 
         /* Aligned sized must not exceed block_size_max or we'll go out
-         * of bounds on sl_bitmap */
-        if (aligned < block_size_max) {
-            adjust = tlsf_max(aligned, block_size_min);
-        }
+         * of bounds on sl_bitmap. aligned is 0 when size wrapped, and
+         * aligned - 1 is then the largest number: one compare for both */
+        adjust = ((aligned - 1) < (block_size_max - 1)) ? tlsf_max(aligned, block_size_min) : block_size_max;
     }
 
     return adjust;
@@ -733,6 +735,22 @@ block_locate_free(control_t *control, size_t size)
     return block;
 }
 
+/* A heap's NULL for lack of memory, and Janus's one place that sets errno for it (#1231): every heap's failure
+ * comes through here, from this file, from a heap that isn't there (mm/internal.c, lwram.c, dram_cart_heap.c) and
+ * from a rule with no memory left (malloc_rule.c). A block that is given never comes through, so a call that
+ * succeeds does nothing more. size is 0 only when the request was, and that lacks nothing. errno is the calling
+ * CPU's own (thread-local at GBR, janus-tls.x): a slave's failure leaves the master's as it was. An interrupt
+ * handler shares its CPU's, and may not call an allocator anyway: they take no lock. */
+void * __noinline
+tlsf_no_memory(size_t size)
+{
+    if (size != 0) {
+        errno = ENOMEM;
+    }
+
+    return NULL;
+}
+
 static void *
 block_prepare_used(control_t *control, block_header_t *block, size_t size)
 {
@@ -743,6 +761,8 @@ block_prepare_used(control_t *control, block_header_t *block, size_t size)
         block_trim_free(control, block, size);
         block_mark_as_used(block);
         p = block_to_ptr(block);
+    } else {
+        p = tlsf_no_memory(size);
     }
 
     return p;

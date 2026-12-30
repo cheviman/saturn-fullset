@@ -2,9 +2,10 @@
  *    Name:         lwram.h
  *    Description:  Low work RAM's allocator (#39): malloc's four calls for the 1 MB at 0x00200000, a heap of its
  *                  own beside malloc's in high work RAM.
- *    Version:      0.3.1
+ *    Version:      0.3.2
  *    Created:      25-11-2026
- *    Modified:     18-12-2026 (0.3.1: an example for every function, #44);
+ *    Modified:     30-12-2026 (0.3.2: errno ENOMEM, #1231);
+ *                  18-12-2026 (0.3.1: an example for every function, #44);
  *                  07-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -39,7 +40,8 @@ __BEGIN_DECLS
 // cpu_dual_master_stack_end_get), from LWRAM(0): the pool's headers are never written over the stack (#218). With
 // both stacks there, below the lower end. When nothing is left below it for TLSF's control and one block (a stack
 // of the whole MB, as the cJSON discs', or one whose end is at LWRAM(0)), there is no heap: every call gives NULL
-// and lwram_heap_present gives false. What is above a stack is not the heap's.
+// and lwram_heap_present gives false. What is above a stack is not the heap's. A NULL for lack of memory, from a full
+// heap or none, sets errno to ENOMEM (#1231).
 //
 // Like malloc's, the heap has no lock: one CPU calls it at a time. A block's address is in the cached partition;
 // the other CPU reads what this one wrote through LWRAM_UNCACHED's, since an SH-2's cache doesn't see the other
