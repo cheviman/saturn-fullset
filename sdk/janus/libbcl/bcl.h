@@ -10,7 +10,8 @@
 
 /**
  * @file
- * @brief Decompressors (Huffman, PRS, LZ, RLE, LZ4 and LZSA2), the same on the SH-2 and in the host tool satpack.
+ * @brief Decompressors (Huffman, PRS, LZ, RLE, LZ4 and LZSA2), the same on the SH-2 and in the host tool satpack, and a
+ * quick LZ4 compressor for the console (#1259). A stronger one, for a saved game, is state_pack.h.
  */
 
 #include <stdint.h>
@@ -113,6 +114,36 @@ extern void bcl_rle_decompress(uint8_t *in, uint8_t *out, uint32_t in_size);
 /// @endcode
 extern int32_t bcl_lz4_decompress(const void *in, void *out, uint32_t in_size,
     uint32_t out_size);
+
+/// @brief The bytes of memory bcl_lz4_compress() works in.
+#define BCL_LZ4_COMPRESS_WORK_SIZE	8192
+
+/// @brief The most an LZ4 block of size bytes takes, when nothing in them repeats.
+#define BCL_LZ4_COMPRESS_BOUND(size)	((size) + ((size) / 255) + 16)
+
+/// @brief Compress a block of data to LZ4 (the block format, no frame), on the console: quick, and with little memory
+/// (#1259). bcl_lz4_decompress() reads it, and so does any LZ4 decoder. The block is the same on the console and on a
+/// PC. It says neither its size nor that it is whole: the program keeps the size, and a sum if the block can be
+/// damaged, as in the backup memory.
+///
+/// @param[in]  in       The bytes to compress.
+/// @param[out] out      Where the block goes; not over in.
+/// @param      in_size  The bytes of in.
+/// @param      out_size The size of the output buffer in bytes: nothing is written past it.
+///                      BCL_LZ4_COMPRESS_BOUND(in_size) is always enough.
+/// @param      work     BCL_LZ4_COMPRESS_WORK_SIZE bytes, aligned to 2.
+///
+/// @returns The block's bytes, or -1 when it doesn't fit in out_size.
+///
+/// ### Example
+/// @code{.c}
+/// static uint16_t work[BCL_LZ4_COMPRESS_WORK_SIZE / 2];
+/// static uint8_t level[4096];
+/// static uint8_t packed[BCL_LZ4_COMPRESS_BOUND(sizeof level)];
+/// const int32_t size = bcl_lz4_compress(level, packed, sizeof level, sizeof packed, work);
+/// @endcode
+extern int32_t bcl_lz4_compress(const void *in, void *out, uint32_t in_size,
+    uint32_t out_size, void *work);
 
 /// @brief What bcl_lz4_decompress_service() and bcl_lzsa2_decompress_service()
 /// call as they unpack.

@@ -167,6 +167,13 @@
 			"about": "files packed on the disc and unpacked as they are read"
 		},
 		{
+			"label": "guide_state_pack",
+			"title": "Packing a saved game",
+			"library": "libbcl",
+			"guide": "sdk/docs/guides/state_pack.md",
+			"about": "a game's state packed on the console, to fit in the backup memory"
+		},
+		{
 			"label": "guide_libmic3d",
 			"title": "libmic3d",
 			"library": "libmic3d",

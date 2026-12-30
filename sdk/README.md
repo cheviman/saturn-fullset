@@ -7063,6 +7063,8 @@ small, and damages, cuts and makes up packed bytes; its control changes one byte
 python3 sdk/tests/save_pack.py build/sdk/tests/save_pack
 ```
 
+For maps there is libbcl's `state_pack.h`: [which one](docs/guides/state_pack.md#which-one) to use.
+
 ### The stacks and their guard
 
 Each SH-2 has a stack of its own, and `saturn_add_disc` says where each one's top is and how many bytes it has
@@ -7441,6 +7443,20 @@ ctest --test-dir build/tlsf -C Release --output-on-failure
 cmake -S sdk/tests/unpack -B build/unpack
 cmake --build build/unpack --config Release
 ctest --test-dir build/unpack -C Release --output-on-failure
+```
+
+libbcl's packers for the console, the state packer (`state_pack.h`) and `bcl_lz4_compress()` (#1259), are tested on the PC by
+[`tests/state_pack`](tests/state_pack): pieces of every shape there and back, every bit of a packed state changed, every
+cut and every room, and the LZ4 blocks through LZ4's own decoder. `state_pack.py` runs them on the emulator, on the master and on
+the slave, and holds the bytes to the PC's, has the PC unpack the console's, and asks for 128 KB of grids in under 5 s
+each way; its `--control` changes a byte of each block. `--install <folder>` builds the disc with an installed Janus:
+
+```
+cmake -S sdk/tests/state_pack -B build/state_pack
+cmake --build build/state_pack --config Release
+ctest --test-dir build/state_pack -C Release --output-on-failure
+python3 sdk/tests/state_pack.py build/sdk
+python3 sdk/tests/state_pack.py build/sdk --control
 ```
 
 libmenu has one too ([`tests/libmenu`](tests/libmenu), #1166): a scripted pad over a list longer than its view, and

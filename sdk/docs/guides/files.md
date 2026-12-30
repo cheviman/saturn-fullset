@@ -109,6 +109,9 @@ data. While a read is queued, leave the drive alone: no audio track and no `cd_b
 
 ## Saves
 
+A state too large for the backup memory is packed first, by `save_pack.h` or `state_pack.h`:
+[packing a saved game](state_pack.md) says which.
+
 A save is a name, up to 10 characters of comment and the game's bytes. The library needs 24 KB while it works, and
 each call says how it ended.
 

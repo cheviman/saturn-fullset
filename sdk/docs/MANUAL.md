@@ -49,6 +49,7 @@ module in `sdk/tests`. Each header has its functions in the site's reference, wi
 | libmeter, a frame's time on the screen | [guide](../README.md#the-performance-meter) | `perf_meter.h`, `loading.h` | `demo3d` | `perf_meter.py`, `loading.py` |
 | libfiber, threads that take turns | [guide](../janus/libfiber/README.md) | `fiber.h` | `fiber` | `fiber_sr.py` |
 | libbcl, packed files | [guide](guides/bcl.md) | `fs_load.h` | | `fs_load.py`, `compress.py` |
+| libbcl, a saved game packed on the console | [guide](guides/state_pack.md) | `state_pack.h`, `bcl.h` | | `state_pack.py`, `tests/state_pack` |
 | libtga, TGA pictures | [guide](../janus/libtga/README.md) | `tga.h` | `tga` | `tga_cmap.py` |
 
 ### The console: libjanus

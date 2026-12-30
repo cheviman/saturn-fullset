@@ -3,7 +3,7 @@
  *    Description:  A streaming packer for saved games that don't fit in the backup memory (#1226): records are
  *                  packed one by one as the program writes them, and unpacked one by one as it reads them, with
  *                  no buffer for the whole saved game. Only the packed bytes are kept in memory.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-12-2026
  *    Modified:     30-12-2026
  *    Author:       Sebastian Toyos
@@ -13,9 +13,9 @@
  *    size, and only if it isn't by itself. Both go through an adaptive binary range coder, the one of LZMA
  *    (Igor Pavlov's LZMA SDK, public domain), whose chances are learnt on the way.
  *
- *    Why not libbcl (bcl.h): its decompressors read what satpack packed on the PC, whole, from a buffer; none
- *    of them packs on the console, and packing with any of them would need the whole saved game in memory at
- *    once, which is what a program that writes its records one by one doesn't have.
+ *    Why not libbcl: bcl.h's compressor and state_pack.h's (#1259) pack on the console, but from the whole saved game
+ *    in memory, which is what a program that writes its records one by one doesn't have. For maps, state_pack.h
+ *    gives half the bytes, in several times the time and four times the work memory.
  *
  *    The packed bytes: the range coder's, then SAVE_PACK_CHECK_BYTES of a check of every byte that went in (the
  *    32-bit FNV-1a of Fowler, Noll and Vo, public domain), big-endian. There is no header: the program says how

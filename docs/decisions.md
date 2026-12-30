@@ -18935,3 +18935,30 @@ b5ec28f54 against 88c984285, both on saturn-chevoz f3ef7547, on Windows, with th
 - **A program that never fills the slots** keys the same sounds on the same slots with the same registers, up to 4
   samples later. While they sound, 2 of 451,572 samples differ; in the releases, more than half: the wave goes on from
   where the key off found it.
+
+### A saved game packed on the console (#1259, 30-12-2026)
+
+- **`state_pack.h` and `bcl_lz4_compress()` are in libbcl**: it is the compression library, its decoders are there and the
+  PC builds them too. libcodec is sound and video from the disc.
+- **Context mixing, because an LZ isn't enough**: of 74 states of a port, 168 KB each, the largest is 40.8 KB with LZMA at
+  its highest on a PC, and 34,382 bytes with this (22,008 on average).
+- **The time was cut from 16.5 s for 129 KB to 4.3 for 128, with the size as it was** (22,001 before). On the emulator, over
+  128 KB of one of the heaviest states: `//?` not measured on the console.
+  - Three tables, with weights of their own for every two bits, where there were seven for the first answer and four for
+    the bits.
+  - The entries of four bits in 32 bytes together: a hash and two cache lines for each table every four bits, not every bit.
+    It also packs 3 % better.
+  - An entry that is nearly certain asked alone, for a bit too: a third of the answers.
+  - The logits and their curve in 256 entries each: 4096 give the same size.
+- **Not chosen, each measured on the same states**:
+  - weights picked by how many times an entry was asked: no smaller, by 0.1 to 1.4 %;
+  - `-Os`, or the byte or the mixing in a function of their own, to take less of the cache: from 3 % less time to 6 % more;
+  - weights held inside 16 bits by a check: 6 % of the time. No state gets past 1.6 of the 4 there is room for, and of 1,200
+    streams made to push them over, 25 change, the worst by 2.7 %;
+  - tables of half the entries: 2 % larger, 96 KB less memory;
+  - LZ4's own compressor: it hashes in the machine's byte order, so the console's blocks and a PC's would differ.
+- **Two packers for saved games, `save_pack.h` (#1226) and this one**: neither does the other's work. On `tests/state_pack`'s
+  state, five seeds, on the PC: the map's 128 KB, each row a record, take 21,029 to 22,132 bytes with `save_pack` and 11,061
+  to 11,456 with this one, that sees the row above and the other grids; the whole state, 28,255 to 29,143 against 17,224
+  to 17,523. `save_pack` packs 196,533 bytes of records in 0.80 s on the emulator, in 53,248 bytes of work, with no whole
+  state in memory.
