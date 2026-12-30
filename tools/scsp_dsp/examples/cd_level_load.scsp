@@ -1,0 +1,13 @@
+; The first program of scsp_cd_level_start(): reads -1.0 from the word it borrows of sound RAM into MEMS 0, where it
+; stays, and shows -1 times the answer in EFREG 15 so that the SH-2 knows it has run.
+
+.coef unused = 0
+.coef answer = -0.5		; -1 * 4000H
+.address borrowed = 0x3FE / 2	; the 68000's last user vector, by words from the ring's start at 0
+
+nop
+read table[borrowed] nofl
+nop
+mems0 = read
+acc = mems0 * answer
+efreg15 = out
