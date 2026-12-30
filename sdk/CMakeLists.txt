@@ -223,6 +223,8 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/cd_first_read)
 	add_subdirectory(tests/cpu_dual_restart)
 	add_subdirectory(tests/cpu_sync_mutex)
+	# Saved games packed record by record (#1226, save_pack.py).
+	add_subdirectory(tests/save_pack)
 	add_subdirectory(tests/dbgio_blank)
 	add_subdirectory(tests/draw_list_heap)
 	add_subdirectory(tests/draw_list_hss)
