@@ -1,11 +1,11 @@
 """
     Name:         satasset_mesh_light.py
     Description:  The test of the light a model carries (#957), which satasset_mesh.py runs: a glTF's COLOR_0 and the lamps
-                  of --lamps, in the Gouraud tables of its faces, entry by entry; the lookup tables of a group of lamps; and the ambient
-                  that --occlusion darkens.
-    Version:      0.3.0
+                  of --lamps, in the Gouraud tables of its faces, entry by entry; the lookup tables of a group of lamps; the ambient
+                  that --occlusion darkens; and the lookup tables of --light-tables, dot by dot against the light in floating point.
+    Version:      0.4.0
     Created:      24-12-2026
-    Modified:     30-12-2026 (0.3.0: --occlusion, #1247)
+    Modified:     30-12-2026 (0.4.0: --light-tables, #1245; 0.3.0: --occlusion, #1247)
     Author:       Sebastian Toyos
 
     The reference is the model and the lamps themselves, worked out here: what a corner's colour must be, by the VDP1's
@@ -485,6 +485,189 @@ def _occlusion(c):
 			c.fails.append(f"{name} (mesh occlusion): refused saying {r.stderr.strip()!r}, not {says!r}")
 
 
+# The light tables' picture (#1245): 16x16 dots of 12 colours, from 2 to 31 of 31, so the table holds it as it is.
+TABLE_COLORS = tuple((r, g, b) for r, g, b in ((31, 31, 31), (24, 20, 16), (16, 12, 8), (8, 8, 8), (4, 3, 2), (2, 2, 2),
+	(31, 8, 4), (6, 24, 8), (8, 10, 28), (20, 20, 4), (12, 4, 20), (28, 28, 24)))
+# The corner of a face its character's dots go to with no flip: the picture's upper left at A, as OBJ's v goes up.
+TABLE_PLACE = [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)]
+
+
+def _table_picture():
+	return [[TABLE_COLORS[(x // 2 + y * 5 + x * y) % len(TABLE_COLORS)] for x in range(16)] for y in range(16)]
+
+
+def _half_up(v):
+	return int(math.floor(v + 0.5))
+
+
+def _bilinear(corners, u, v):
+	"""A value at (u, v) of a face whose corners have these: A (0, 0), B (1, 0), C (1, 1), D (0, 1)."""
+	a, b, c, d = corners
+	return a * (1 - u) * (1 - v) + b * u * (1 - v) + c * u * v + d * (1 - u) * v
+
+
+def _drawn(c, name, entries_wanted):
+	"""What satasset wrote for a mesh of one whole picture: each face's lookup table (16 words) and Gouraud entries."""
+	text = c.text(name + ".c")
+	words = [int(v, 16) for v in re.findall(r"0x(\w+)", re.search(r"_characters\[.*?\{(.*?)\};", text, re.S).group(1))]
+	dots = [words[i // 4] >> (12 - 4 * (i % 4)) & 15 for i in range(256)]
+	colrs = [int(v, 16) for v in re.findall(r"\.palette_data = \{ \.raw = 0x(\w+) \}", text)]
+	faces, _ = read(text, name)
+	out = []
+	for (corners, pmod, _, table, _), colr in zip(faces, colrs, strict=True):
+		out.append((corners, words[colr * 4:colr * 4 + 16], table or [(16, 16, 16)] * 4))
+	return dots, out
+
+
+def _errors(drawn, light_of_corner, level_table=None):
+	"""Each dot drawn, against the picture's colour times the light at it, worked out in floating point: the mean and the
+	largest of |drawn - wanted|, in 31sts of a channel. light_of_corner(face, k) is a corner's light, 0 to 1 a channel."""
+	dots, faces = drawn
+	picture = [d for row in _table_picture() for d in row]
+	total, largest, many = 0.0, 0.0, 0
+	for n, (_, table, entries) in enumerate(faces):
+		light = [light_of_corner(n, k) for k in range(4)]
+		if level_table:
+			table = level_table(n, table)
+		for y in range(16):
+			for x in range(16):
+				u, v = (x + 0.5) / 16, (y + 0.5) / 16
+				word = table[dots[y * 16 + x]]
+				for ch in range(3):
+					got = min(max((word >> 5 * ch & 31) + _bilinear([e[ch] for e in entries], u, v) - 16, 0), 31)
+					off = abs(got - picture[y * 16 + x][ch] * _bilinear([l[ch] for l in light], u, v))
+					total += off
+					largest = max(largest, off)
+					many += 1
+	return total / many, largest
+
+
+def _seams(drawn, quads, value):
+	"""What a dot of value in the picture differs by between two faces where they meet, at the corners they share: the mean
+	and the largest, of 31. Nothing with a picture's own table, whose Gouraud entries the two faces share."""
+	dots, faces = drawn
+	dot = next(dots[y * 16 + x] for y, row in enumerate(_table_picture()) for x, d in enumerate(row) if d == value)
+	at = {}
+	for q, (_, table, entries) in zip(quads, faces, strict=True):
+		for k, p in enumerate(q):
+			at.setdefault(p, []).append((q, [min(max((table[dot] >> 5 * ch & 31) + entries[k][ch] - 16, 0), 31) for ch in range(3)]))
+	steps = [abs(a[ch] - b[ch]) for shared in at.values() for n, (q, a) in enumerate(shared) for r, b in shared[n + 1:]
+		if len(set(q) & set(r)) == 2 and _in_one_plane(q, r) for ch in range(3)]
+	return sum(steps) / len(steps), max(steps)
+
+
+def _in_one_plane(q, r):
+	"""Faces of the tables' scene: the floor's 16 first, then each wall's 4. Those of one of them lie in one plane."""
+	part = lambda f: 0 if min(f) < 25 and max(f) < 25 else 1 if max(f) < 35 else 2
+	return part(q) == part(r)
+
+
+def _tables(c):
+	"""--light-tables (#1245): a floor of squares and two walls, all of one picture, under lamps and in their shadows."""
+	picture = _table_picture()
+	satasset_mesh._put_extra(c.tmp, {"l.mtl": "newmtl few\nmap_Kd few.png\n",
+		"few.png": [[(r * 255 // 31, g * 255 // 31, b * 255 // 31, 255) for r, g, b in row] for row in picture]})
+	points = [(float(x), 0.0, float(z)) for z in range(5) for x in range(5)]
+	quads = [(x + z * 5, x + (z + 1) * 5, x + 1 + (z + 1) * 5, x + 1 + z * 5) for z in range(4) for x in range(4)]
+	at = len(points)
+	# A wall at x = 0 looking along +x, and one at z = 0 looking along +z, each of four squares along the floor's edge.
+	points += [(0.0, float(y), float(z)) for y in (0, 2) for z in range(5)]
+	quads += [(at + z, at + 5 + z, at + 5 + z + 1, at + z + 1) for z in range(4)]
+	at = len(points)
+	points += [(float(x), float(y), 0.0) for y in (0, 2) for x in range(5)]
+	quads += [(at + x, at + x + 1, at + 5 + x + 1, at + 5 + x) for x in range(4)]
+	lines = ["mtllib l.mtl"] + ["v %g %g %g" % p for p in points] + ["vt %g %g" % t for t in TABLE_PLACE] + ["usemtl few"]
+	lines += ["f %d/1 %d/2 %d/3 %d/4" % tuple(i + 1 for i in q) for q in quads]
+	satasset_mesh._put(os.path.join(c.tmp, "tables.obj"), "\n".join(lines) + "\n")
+	ambient, lamps = (0.1, 0.08, 0.14), [((1.0, 1.0, 1.0), (1.0, 0.8, 0.5), 6.0), ((3.5, 2.5, 3.0), (0.2, 0.35, 0.9), 4.0)]
+	c.put("tables.txt", lamps_text(ambient, [(*l, None) for l in lamps]))
+	places = [[points[p] for p in q] for q in quads]
+	walls = [[points[p] for p in (q[0], q[i], q[i + 1])] for q in quads for i in (1, 2)]
+	lights = [[light_at(place, k, optimize.normal_of(place), walls, ambient, lamps)[0] for k in range(4)] for place in places]
+	options = ("--lamps", "tables.txt", "--colors", "16", "--optimize", "none")
+	made = {}
+	for name, limit in (("today", None), ("lit", 256), ("few", 4)):
+		said = c.c.convert(name, "tables.obj", options + (("--light-tables", str(limit)) if limit else ()))
+		if said is None:
+			return
+		made[name] = (said.stdout, _drawn(c, name, None))
+		header = c.text(name + ".h")
+		tables = int(re.search(rf"#define {name.upper()}_LOOKUP_TABLES (\d+)", header).group(1))
+		if limit:
+			count = re.search(r"(\d+) lookup tables with their faces' light, for (\d+) of (\d+) faces.*?: (\d+) bytes .*?\((\d+) tables at most\)", said.stdout)
+			if not count or int(count.group(1)) != tables - 1 or tables - 1 > limit or int(count.group(4)) != 32 * (tables - 1) or int(count.group(5)) != limit:
+				c.fails.append(f"{name} (mesh light tables): {tables} tables, limit {limit}, it says {count and count.groups()}")
+	errors = {name: _errors(drawn, lambda n, k: lights[n][k]) for name, (_, drawn) in made.items()}
+	# Today's way's bytes are the same as before the option existed: satasset_mesh_light's cases above are of them. With
+	# tables the light's error is lower, in the mean and at worst, and lower still with more of them.
+	if not (errors["lit"][0] < errors["few"][0] < errors["today"][0] and errors["lit"][1] < errors["today"][1]):
+		c.fails.append(f"mesh light tables: (mean, largest) of 31: {errors}")
+	print("satasset_mesh_light: a dot's error of 31, (mean, largest): today's %.2f %.1f, --light-tables 4 %.2f %.1f, 256 %.2f %.1f" % (
+		*errors["today"], *errors["few"], *errors["lit"]))
+	# The price: two faces of other tables meet with a step, by the dot's distance from the mean times the lights'.
+	for value in (TABLE_COLORS[0], TABLE_COLORS[5]):
+		steps = {name: _seams(drawn, quads, value) for name, (_, drawn) in made.items()}
+		print("satasset_mesh_light: a dot of %s between two faces of a wall or the floor, (mean, largest) step of 31: %s" % (
+			value, ", ".join("%s %.2f %d" % (name, *v) for name, v in steps.items())))
+		if steps["today"][1] > 1:
+			c.fails.append(f"mesh light tables: today's faces meet with a step of {steps['today']}: the measure is wrong")
+	# Entry by entry, by satasset's arithmetic worked out here: a face's light is its corners' mean in 31sts; its table is
+	# the picture's times it, rounded; its entry is 16 + T l - L.
+	dots, lit = made["lit"][1]
+	_, unlit = made["today"][1]
+	bad = []
+	for n, ((_, table, entries), (_, plain, _)) in enumerate(zip(lit, unlit, strict=True)):
+		corner = [[_half_up(v * 255) / 255 for v in lights[n][k]] for k in range(4)]
+		given = [_half_up(sum(l[ch] for l in corner) / 4 * 31) for ch in range(3)]
+		if given == [31, 31, 31]:
+			continue
+		want = [w and 0x8000 | sum((2 * (w >> 5 * ch & 31) * given[ch] + 31) // 62 << 5 * ch for ch in range(3)) for w in plain]
+		if table != want:
+			bad.append(f"face {n}'s table")
+		for ch in range(3):
+			mean = lambda t: sum(t[d] >> 5 * ch & 31 for d in dots) / len(dots)
+			for k in range(4):
+				entry = max(16 + _half_up(mean(plain) * corner[k][ch] - mean(table)), 0)
+				if entries[k][ch] != entry:
+					bad.append(f"face {n} corner {k} channel {ch}: {entries[k][ch]}, want {entry}")
+	if bad:
+		c.fails.append(f"mesh light tables: {len(bad)} wrong: {bad[:4]}")
+	# The control: a table of one dot's colour a step off is seen.
+	moved = [(p, [w ^ 1 for w in t], e) for p, t, e in lit]
+	if _errors((dots, moved), lambda n, k: lights[n][k]) == errors["lit"]:
+		c.fails.append("mesh light tables: the control, the tables changed, wasn't seen")
+
+	# With a group that changes (#1010): at level 0 a face's table is the group's, darkened by it, and both ways are compared
+	# with the light without the group's lamps.
+	c.put("tgroup.txt", lamps_text(ambient, [(*lamps[0], "torch"), (*lamps[1], None)]))
+	without = [[light_at(place, k, optimize.normal_of(place), walls, ambient, lamps[1:])[0] for k in range(4)] for place in places]
+	both = {}
+	for name, extra in (("gtoday", ()), ("glit", ("--light-tables", "256"))):
+		if c.c.convert(name, "tables.obj", ("--lamps", "tgroup.txt", "--colors", "16", "--optimize", "none") + extra) is None:
+			return
+		text = c.text(name + ".c")
+		colrs = [int(v, 16) for v in re.findall(r"\.palette_data = \{ \.raw = 0x(\w+) \}", text)]
+		follows = {place: light for place, light, _ in read_groups(text, name)["torch"]}
+		dark = lambda n, table: table if colrs[n] not in follows else [w and 0x8000 | sum(_half_up((w >> 5 * ch & 31)
+			* (1 - follows[colrs[n]][ch] / 31)) << 5 * ch for ch in range(3)) for w in table]
+		both[name] = _errors(_drawn(c, name, None), lambda n, k: without[n][k], dark)
+	print("satasset_mesh_light: with a group's lamps off: today's %.2f %.1f, --light-tables %.2f %.1f" % (*both["gtoday"], *both["glit"]))
+	if not both["glit"][0] < both["gtoday"][0]:
+		c.fails.append(f"mesh light tables: with a group off (mean, largest): {both}")
+
+	source = "tables.obj"
+	for name, extra, says in (("tzero", ("--light-tables", "0"), "a whole number"), ("thalf", ("--light-tables", "1.5"), "a whole number"),
+			("ttwice", ("--light-tables", "4", "--light-tables", "4"), "is given once")):
+		r = c.c.convert(name, source, options + extra, 2)
+		if r is not None and says not in r.stderr:
+			c.fails.append(f"{name} (mesh light tables): refused saying {r.stderr.strip()!r}, not {says!r}")
+	# No face of 16 colours: nothing but the message differs.
+	for name, extra in (("trgb", ()), ("trgbl", ("--light-tables", "8"))):
+		c.c.convert(name, source, ("--lamps", "tables.txt", "--optimize", "none") + extra)
+	if c.text("trgb.c").replace("trgb", "trgbl").replace("TRGB", "TRGBL") != c.text("trgbl.c"):
+		c.fails.append("mesh light tables: a model of RGB characters changes with --light-tables")
+
+
 def check(run, tmp):
 	"""satasset_mesh.py's hook, as satasset_mesh_optimize.check. The mesh for the disc is sdk/tests/asset_disc's."""
 	c = Lights(run, tmp)
@@ -492,4 +675,5 @@ def check(run, tmp):
 	_lamps(c)
 	_groups(c)
 	_occlusion(c)
+	_tables(c)
 	return c.fails

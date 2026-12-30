@@ -31,7 +31,7 @@
  *                         [--sort <type>] [--sort-material <material> <type>]...
  *                         [--colors <mode>] [--colors-material <material> <mode>]...
  *                         [--optimize <level>] [--optimize-material <material> <level>]... [--warp <dots>]
- *                         [--bake] [--bake-bend <degrees>] [--bake-density <dots>] [--lamps <file>] [--occlusion <distance>]
+ *                         [--bake] [--bake-bend <degrees>] [--bake-density <dots>] [--lamps <file>] [--occlusion <distance>] [--light-tables <count>]
  *                         [--level-faces <count>[,<count>]...] [--level-error <dots>]
  *                         [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16]
  *                         [--frame-normals all|points|faces|none] [--view <file>] [--fixed]
@@ -61,6 +61,8 @@
  *           --lamps lights the model from a list of lamps, with the shadows of its own faces (#957, lamps.c).
  *           --occlusion darkens the ambient of --lamps' list on each corner by how much of the model stands round it, up to
  *           <distance>, in the model's own units (#1247, lamps.c): the corners of a room and the foot of a column.
+ *           --light-tables multiplies the light into the lookup tables of the textured faces of 16 colours that carry it,
+ *           <count> tables of light at most (#1245): below.
  *           --level-faces makes the model's levels of detail (#1015), one a count, each of that many faces at most, fewer
  *           than the one before; --level-error is how many dots a level may be off the model on the screen where it takes
  *           its place, 1 when not given.
@@ -161,6 +163,13 @@
  *           darker ones darker, the more the light is far from 1; and a dot can't go down more than 16 of 31: a corner
  *           that should is counted in what satasset says. A light of 1 on every corner needs no table;
  *      a face of 256 colours can't be shaded, and is refused when it carries light.
+ *    With --light-tables a face of 16 colours that carries light is multiplied by it too (#1245). The mean of its four
+ *    corners' light, 0 to 31 a channel, goes into a lookup table: its picture's, each colour c at c light / 31, rounded. An
+ *    entry of its Gouraud table is then 16 + T light - L, T the mean of the dots drawn through its picture's table and L
+ *    through the lit one, so it carries how far the corner is from the face's light and what the table's rounding lost.
+ *      Faces of one picture's table and one light share a lit table, 32 bytes of VDP1 VRAM each. When they are more than
+ *           <count>, the lights are fewer, the nearest ones colors.c finds, and the Gouraud tables carry more; a face whose
+ *           light is nearest to 31, the picture's own table, takes none. satasset says how many tables there are.
  *    The lamps that change (#1010). A lamp of --lamps' file may name a group, and lamp_group_set gives a group its level
  *    while the program runs. The tables above are made with every lamp lit, so with every group at its most the model is the
  *    one that light alone gives. What a group gives a corner is what the light there loses without its lamps: with all the
@@ -176,6 +185,9 @@
  *           const lamp_table_t <symbol>_lamps_<group>[]
  *      Each group's tables are of its own, after the pictures' in <symbol>_characters. satasset says how many there are and
  *           how far, of 31, the worst corner is from its own light at level 0, for the face's mean and the shared lights.
+ *      A face with a lit table (--light-tables) has its group's tables darkened from that one, the group's light as a part
+ *           of the face's: c light / 31 (1 - (gives / light) (1 - level)). A group then has a table a light of its own and a
+ *           lit table, however many --light-tables made: lamp_group_set writes more words.
  *      A face that can't follow keeps the group's light as when it is lit, and satasset counts it: one with no lookup table,
  *           and one that another group's lamps light more, as a face has one table. A group that no face follows is
  *           refused.
@@ -436,6 +448,9 @@ static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN",
 // The most lights the faces of a group of lamps share (#1010). A choice: with 8 a lamp's light goes down in steps of 4 of
 // 31, and a group writes 128 words a picture's table.
 #define MESH_GROUP_LIGHTS 8
+// --light-tables: as many as VDP1 VRAM's 512 KB hold of 32 bytes, and the colour word of the light 31.
+#define MESH_LIGHT_TABLES_MOST 16384
+#define MESH_RGB_WHITE 0xFFFF
 
 // mesh_levels_t's count is 1 to 254 (mic3d/types.h), the model itself the first level, and a size is a uint16_t.
 #define MESH_LEVELS_MAX 254
@@ -572,6 +587,8 @@ typedef struct {
 	int vts[MESH_CORNERS];
 	int vertices[MESH_CORNERS];    // of the file, as it is read: what tells one frame's triangles from another's
 	uint32_t shade[MESH_CORNERS];  // the light on each corner, 0xBBGGRR; after faces_light a polygon's are colour words
+	uint16_t lit;         // --light-tables: the light its table is multiplied by, a colour word; 0 its picture's own
+	int lit_table;        // and that table
 	int gouraud;          // its table, -1 none
 	int source;           // its line in the OBJ, or its triangle in the glTF's scene
 	int finest;           // a level's: the face of the model it is
@@ -2101,6 +2118,164 @@ gouraud_of(Model *m, const uint16_t *entries)
 	return m->gouraud_count++;
 }
 
+// The mean of the colours drawn of a character through a table, a channel, 0 to 31.
+static void
+table_mean(const Character *c, const uint16_t *table, double *mean)
+{
+	static const int shifts[3] = { MESH_RED_SHIFT, MESH_GREEN_SHIFT, MESH_BLUE_SHIFT };
+	long sum[3] = { 0, 0, 0 };
+	long drawn = 0;
+	for (int i = 0; i < c->w * c->h; i++) {
+		if (c->transparent && c->dots[i] == 0) {
+			continue;
+		}
+		drawn++;
+		for (int k = 0; k < 3; k++) {
+			sum[k] += table[c->dots[i]] >> shifts[k] & MESH_CHANNEL_MOST;
+		}
+	}
+	for (int k = 0; k < 3; k++) {
+		mean[k] = drawn > 0 ? (double)sum[k] / (double)drawn : 0.0;
+	}
+}
+
+// The mean of a face's four corners' light as a colour word.
+static uint16_t
+light_word(const Face *face)
+{
+	static const int shifts[3] = { MESH_RED_SHIFT, MESH_GREEN_SHIFT, MESH_BLUE_SHIFT };
+	uint16_t word = MESH_RGB_MSB;
+	for (int c = 0; c < 3; c++) {
+		double mean = 0.0;
+		for (int k = 0; k < MESH_CORNERS; k++) {
+			mean += light_channel(face->shade[k], c) / MESH_CORNERS;
+		}
+		word |= (uint16_t)((int)floor(mean * MESH_CHANNEL_MOST + 0.5) << shifts[c]);
+	}
+	return word;
+}
+
+// The light of each face's lit table (--light-tables): its own, or the nearest of as many as make limit tables at most,
+// 31 among them. words[n] are the faces' own, tables[n] their picture's table; chosen[n] gets the lights. Returns the
+// tables they make.
+static int
+lights_chosen(const uint16_t *words, const int *tables, int n, int limit, uint16_t *chosen)
+{
+	uint16_t *distinct = (uint16_t *)malloc(((size_t)n + 1) * sizeof(uint16_t));
+	uint16_t *lights = (uint16_t *)malloc(((size_t)n + 2) * sizeof(uint16_t));
+	int *first = (int *)malloc(((size_t)n + 1) * sizeof(int));
+	if (!distinct || !lights || !first) {
+		die_memory();
+	}
+	int many = colors_distinct(words, (size_t)n, distinct, n);
+	int pairs = 0;
+	for (int k = many; k >= 0; k--) {
+		int count = k;
+		if (k == many) {
+			memcpy(lights, distinct, (size_t)k * sizeof(uint16_t));
+		} else if (k > 0) {
+			count = colors_reduce(words, (size_t)n, lights, k);
+			if (count < 0) {
+				die_memory();
+			}
+		}
+		lights[count] = MESH_RGB_WHITE;
+		pairs = 0;
+		for (int f = 0; f < n && pairs <= limit; f++) {
+			chosen[f] = lights[colors_nearest(lights, count + 1, words[f])];
+			int same = chosen[f] == MESH_RGB_WHITE;
+			for (int p = 0; !same && p < pairs; p++) {
+				same = tables[first[p]] == tables[f] && chosen[first[p]] == chosen[f];
+			}
+			if (!same) {
+				first[pairs++] = f;
+			}
+		}
+		if (pairs <= limit) {
+			break;
+		}
+	}
+	free(distinct);
+	free(lights);
+	free(first);
+	return pairs;
+}
+
+// --light-tables (#1245): once the pictures' tables are made, the lit ones of the faces that carry light, and their
+// CMDCOLR. limit 0 without the option: no face has one.
+static void
+faces_lit_tables(Model *m, const char *path, int limit)
+{
+	static const int shifts[3] = { MESH_RED_SHIFT, MESH_GREEN_SHIFT, MESH_BLUE_SHIFT };
+	uint16_t *words = (uint16_t *)malloc(((size_t)m->face_count + 1) * sizeof(uint16_t));
+	uint16_t *chosen = (uint16_t *)malloc(((size_t)m->face_count + 1) * sizeof(uint16_t));
+	int *tables = (int *)malloc(((size_t)m->face_count + 1) * sizeof(int));
+	int *faces = (int *)malloc(((size_t)m->face_count + 1) * sizeof(int));
+	if (!words || !chosen || !tables || !faces) {
+		die_memory();
+	}
+	int n = 0;
+	for (int f = 0; f < m->face_count; f++) {
+		Face *face = &m->faces[f];
+		face->lit = 0;
+		if (limit == 0 || !face->textured || m->chars[face->slot].colors != MESH_COLORS_LOOKUP) {
+			continue;
+		}
+		uint16_t word = light_word(face);
+		if (word != MESH_RGB_WHITE) {
+			faces[n] = f;
+			words[n] = word;
+			tables[n++] = m->chars[face->slot].table;
+		}
+	}
+	int made = 0;
+	int lit = 0;
+	if (n > 0) {
+		lights_chosen(words, tables, n, limit, chosen);
+		int from = m->table_count;
+		for (int i = 0; i < n; i++) {
+			if (chosen[i] == MESH_RGB_WHITE) {
+				continue;
+			}
+			int t = from;
+			while (t < m->table_count && !(m->tables[t].of == tables[i] && m->tables[t].light == chosen[i])) {
+				t++;
+			}
+			if (t == m->table_count) {
+				grow((void **)&m->tables, &m->table_cap, m->table_count, sizeof(LookupTable));
+				LookupTable *table = &m->tables[m->table_count++];
+				*table = m->tables[tables[i]];
+				table->of = tables[i];
+				table->light = chosen[i];
+				table->exact = 0;
+				for (int e = table->transparent; e < table->count; e++) {
+					uint16_t word = MESH_RGB_MSB;
+					for (int c = 0; c < 3; c++) {
+						int colour = table->words[e] >> shifts[c] & MESH_CHANNEL_MOST;
+						int given = chosen[i] >> shifts[c] & MESH_CHANNEL_MOST;
+						word |= (uint16_t)((2 * colour * given + MESH_CHANNEL_MOST) / (2 * MESH_CHANNEL_MOST) << shifts[c]);
+					}
+					table->words[e] = word;
+				}
+				made++;
+			}
+			Face *face = &m->faces[faces[i]];
+			face->lit = chosen[i];
+			face->lit_table = t;
+			face->colr = (uint16_t)((m->char_words + t * MESH_LOOKUP_COLORS) * MESH_CHAR_WORD / MESH_SRCA_UNIT);
+			lit++;
+		}
+	}
+	if (limit > 0) {
+		printf("satasset: %s: %d lookup tables with their faces' light, for %d of %d faces of 16 colours that carry it: %d bytes of VDP1 VRAM (%d tables at most)\n",
+			path, made, lit, n, made * MESH_LOOKUP_COLORS * MESH_CHAR_WORD, limit);
+	}
+	free(words);
+	free(chosen);
+	free(tables);
+	free(faces);
+}
+
 // The light into what the VDP1 draws: a polygon's colour, or its base and its table; a character's table. Says what it
 // made, when it made some.
 static int
@@ -2123,11 +2298,19 @@ faces_shade(Model *m, const char *path)
 		uint16_t base = MESH_RGB_MSB;
 		int none = 1;
 		int short_of[MESH_CORNERS] = { 0, 0, 0, 0 };
+		// A lit table's face: the means of its picture's table and of the lit one.
+		double unlit[3], lit[3];
+		if (face->lit) {
+			const Character *c = &m->chars[face->slot];
+			table_mean(c, m->tables[c->table].words, unlit);
+			table_mean(c, m->tables[face->lit_table].words, lit);
+		}
 		for (int c = 0; c < 3; c++) {
 			double want[MESH_CORNERS];
 			if (face->textured) {
 				for (int k = 0; k < MESH_CORNERS; k++) {
-					want[k] = means[face->slot * 3 + c] * (light_channel(face->shade[k], c) - 1.0);
+					want[k] = face->lit ? unlit[c] * light_channel(face->shade[k], c) - lit[c]
+						: means[face->slot * 3 + c] * (light_channel(face->shade[k], c) - 1.0);
 				}
 			} else {
 				int most = 0;
@@ -2233,9 +2416,17 @@ face_group(Model *m, const Lamps *lamps, const LampWall *walls, int wall_count, 
 	}
 }
 
-// The mean of what a face's group gives its corners, as a colour word.
+// What of the light of a face's table, 0 to 1 a channel, its group's light is taken from: all of it unless the table is lit.
+static double
+table_light(const Face *face, int c)
+{
+	static const int shifts[3] = { MESH_RED_SHIFT, MESH_GREEN_SHIFT, MESH_BLUE_SHIFT };
+	return face->lit ? (double)(face->lit >> shifts[c] & MESH_CHANNEL_MOST) / MESH_CHANNEL_MOST : 1.0;
+}
+
+// The mean of what a face's group gives its corners, as a colour word: a part of the light its table has.
 static uint16_t
-group_word(const FaceGroup *part)
+group_word(const FaceGroup *part, const Face *face)
 {
 	static const int shifts[3] = { MESH_RED_SHIFT, MESH_GREEN_SHIFT, MESH_BLUE_SHIFT };
 	uint16_t word = MESH_RGB_MSB;
@@ -2243,6 +2434,10 @@ group_word(const FaceGroup *part)
 		double mean = 0.0;
 		for (int k = 0; k < MESH_CORNERS; k++) {
 			mean += part->gives[k][c] / MESH_CORNERS;
+		}
+		if (face->lit) {
+			double has = table_light(face, c);
+			mean = has > 0.0 && mean < has ? mean / has : has > 0.0 ? 1.0 : 0.0;
 		}
 		word |= (uint16_t)((int)floor(mean * MESH_CHANNEL_MOST + 0.5) << shifts[c]);
 	}
@@ -2294,7 +2489,7 @@ faces_groups(Model *m, const Lamps *lamps, const char *path)
 		int count = 0;
 		for (int f = 0; f < finest; f++) {
 			if (parts[f].group == g) {
-				words[count++] = group_word(&parts[f]);
+				words[count++] = group_word(&parts[f], &m->faces[f]);
 			}
 		}
 		if (count == 0) {
@@ -2318,17 +2513,17 @@ faces_groups(Model *m, const Lamps *lamps, const char *path)
 			}
 			Face *face = &m->faces[f];
 			const Character *character = &m->chars[face->slot];
-			uint16_t light = lights[colors_nearest(lights, light_count, group_word(&parts[f]))];
+			uint16_t light = lights[colors_nearest(lights, light_count, group_word(&parts[f], face))];
 			double mean[3];
 			character_mean(m, character, mean);
 			for (int c = 0; c < 3; c++) {
 				double given = (double)(light >> shifts[c] & MESH_CHANNEL_MOST) / MESH_CHANNEL_MOST;
 				for (int k = 0; k < MESH_CORNERS; k++) {
-					double off = fabs(parts[f].gives[k][c] - given) * mean[c];
+					double off = fabs(parts[f].gives[k][c] - given * table_light(face, c)) * mean[c];
 					group->off = off > group->off ? off : group->off;
 				}
 			}
-			int table = group_table_of(m, group, character->table, light);
+			int table = group_table_of(m, group, face->lit ? face->lit_table : character->table, light);
 			face->colr = (uint16_t)((m->char_words + table * MESH_LOOKUP_COLORS) * MESH_CHAR_WORD / MESH_SRCA_UNIT);
 			group->faces += f < finest;
 		}
@@ -4657,9 +4852,9 @@ sheet_read(const Model *m, int f)
 	return faces;
 }
 
-// Character i's dots as colours, 0 one that isn't drawn.
+// Character i's dots as colours, 0 one that isn't drawn, through table t when it has one.
 static uint16_t *
-character_colors(const Model *m, int i)
+character_colors(const Model *m, int i, int t)
 {
 	const Character *c = &m->chars[i];
 	const Picture *picture = &m->pictures[c->picture];
@@ -4671,7 +4866,7 @@ character_colors(const Model *m, int i)
 		if (c->colors == MESH_COLORS_RGB) {
 			words[d] = picture->words[(size_t)(c->y + d / c->w) * (size_t)picture->w + (size_t)(c->x + d % c->w)];
 		} else {
-			const uint16_t *table = c->colors == MESH_COLORS_LOOKUP ? m->tables[c->table].words : m->palette;
+			const uint16_t *table = c->colors == MESH_COLORS_LOOKUP ? m->tables[t].words : m->palette;
 			int none = c->dots[d] == 0 && (c->colors != MESH_COLORS_LOOKUP || c->transparent);
 			words[d] = none ? 0 : table[c->dots[d]] | RGB1555_ALPHA;
 		}
@@ -4701,7 +4896,10 @@ sheet_converted(const Model *m, int f, const int32_t *points, uint16_t *const *c
 		}
 		if (face->textured) {
 			const Character *c = &m->chars[face->slot];
-			to->words = characters[face->slot];
+			// A lit table's or a group's (their words at every level lit, the picture's own).
+			int table = c->colors == MESH_COLORS_LOOKUP
+				? (face->colr * MESH_SRCA_UNIT / MESH_CHAR_WORD - m->char_words) / MESH_LOOKUP_COLORS : c->table;
+			to->words = table == c->table ? characters[face->slot] : character_colors(m, face->slot, table);
 			to->w = c->w;
 			to->h = c->h;
 			for (int k = 0; k < MESH_CORNERS; k++) {
@@ -4798,7 +4996,7 @@ sheet_make(const Model *m, const char *path, const char *input, const int32_t *p
 		die_memory();
 	}
 	for (int i = 0; i < m->char_count; i++) {
-		characters[i] = character_colors(m, i);
+		characters[i] = character_colors(m, i, m->chars[i].table);
 	}
 	double least[2] = { 1e9, 1e9 }, most[2] = { -1e9, -1e9 };
 	for (int r = 0; r < rows; r++) {
@@ -4853,6 +5051,11 @@ sheet_make(const Model *m, const char *path, const char *input, const int32_t *p
 	}
 	mesh_sheet_free(&sheet);
 	for (int r = 0; r < rows; r++) {
+		for (int f = 0; f < count; f++) {
+			if (m->faces[f].textured && made[r][f].words != characters[m->faces[f].slot]) {
+				free((void *)made[r][f].words);
+			}
+		}
 		free(read[r]);
 		free(made[r]);
 	}
@@ -5235,6 +5438,7 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 	const char *depfile = NULL;
 	const char *lamps_path = NULL;
 	double occlusion = 0.0;
+	double light_tables = 0.0;
 	const char *decisions_path = NULL;
 	int no_decisions = 0;
 	int sort = -1;
@@ -5297,6 +5501,13 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 		} else if (strcmp(argv[i], "--no-decisions") == 0) {
 			why = decisions_path || no_decisions ? "is given once, or --decisions" : NULL;
 			no_decisions = 1;
+		} else if (strcmp(argv[i], "--light-tables") == 0 && i + 1 < argc) {
+			if (light_tables > 0.0) {
+				why = "is given once";
+			} else if (parse_number(argv[++i], &light_tables) || !(light_tables >= 1.0 && light_tables <= MESH_LIGHT_TABLES_MOST
+				&& light_tables == floor(light_tables))) {
+				why = "takes a count of tables, a whole number from 1";
+			}
 		} else if (strcmp(argv[i], "--sort") == 0 && i + 1 < argc) {
 			if (sort >= 0) {
 				why = "is given once";
@@ -5413,7 +5624,7 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 			|| strcmp(argv[i], colors_materials.option) == 0 || strcmp(argv[i], "--optimize") == 0
 			|| strcmp(argv[i], optimize_materials.option) == 0 || strcmp(argv[i], "--warp") == 0
 			|| strcmp(argv[i], "--bake-bend") == 0 || strcmp(argv[i], "--bake-density") == 0
-			|| strcmp(argv[i], "--lamps") == 0 || strcmp(argv[i], "--occlusion") == 0 || strcmp(argv[i], "--level-faces") == 0
+			|| strcmp(argv[i], "--lamps") == 0 || strcmp(argv[i], "--occlusion") == 0 || strcmp(argv[i], "--light-tables") == 0 || strcmp(argv[i], "--level-faces") == 0
 			|| strcmp(argv[i], "--level-error") == 0 || strcmp(argv[i], "--frame") == 0
 			|| strcmp(argv[i], "--animation") == 0 || strcmp(argv[i], "--animation-frames") == 0
 			|| strcmp(argv[i], "--frame-bits") == 0 || strcmp(argv[i], "--frame-normals") == 0
@@ -5455,7 +5666,7 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 		}
 		if (why) {
 			fprintf(stderr, "satasset: '%s' %s\n", option, why);
-			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--bake] [--bake-bend <degrees>] [--bake-density <dots>] [--lamps <file>] [--occlusion <distance>] [--level-faces <count>[,<count>]...] [--level-error <dots>] [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16] [--frame-normals all|points|faces|none] [--view <file>] [--fixed] [--decisions <file> | --no-decisions] [--costs <file.json>] [--sheet <file.png>] [--max-faces <count>] [--max-ms <ms>]\n", MODEL_FORMAT);
+			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--bake] [--bake-bend <degrees>] [--bake-density <dots>] [--lamps <file>] [--occlusion <distance>] [--light-tables <count>] [--level-faces <count>[,<count>]...] [--level-error <dots>] [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16] [--frame-normals all|points|faces|none] [--view <file>] [--fixed] [--decisions <file> | --no-decisions] [--costs <file.json>] [--sheet <file.png>] [--max-faces <count>] [--max-ms <ms>]\n", MODEL_FORMAT);
 			fprintf(stderr, "       <type>: SORT_TYPE_BFR, SORT_TYPE_MIN, SORT_TYPE_MAX or SORT_TYPE_CENTER\n");
 			fprintf(stderr, "       <mode>: rgb, 16 or 256\n");
 			fprintf(stderr, "       <level>: none, pair or merge\n");
@@ -5580,10 +5791,13 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 	}
 	failed = failed || options_check(&m.sort_materials, input) || options_check(&m.colors_materials, input)
 		|| options_check(&m.optimize_materials, input) || (optimizes(&m) && mesh_optimize(&m, input))
-		|| levels_make(&m, input, level_faces, level_faces_count)
-		|| faces_shade(&m, input);
+		|| levels_make(&m, input, level_faces, level_faces_count);
 	if (!failed) {
 		characters_colors(&m);
+		faces_lit_tables(&m, input, (int)light_tables);
+		failed = faces_shade(&m, input);
+	}
+	if (!failed) {
 		failed = m.group_count > 0 && faces_groups(&m, &lamps, input);
 	}
 	lamps_free(&lamps);
