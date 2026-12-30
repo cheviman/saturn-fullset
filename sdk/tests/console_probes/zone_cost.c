@@ -4,9 +4,9 @@
  *                  master, on the slave alone and on both at once: a long word written to CS0, where a zone's start
  *                  and end go (<sys/profile.h>); an empty zone, its start and its end; and profile_zones' three
  *                  zones, timed by that SH-2's own FRT beside the cycles the SH7604 manual's table gives them.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     30-12-2026 (0.1.1: the control never counts a loop a tick shorter as a cost)
  *    Author:       Sebastian Toyos
  */
 
@@ -122,8 +122,9 @@ _measure(cost_t *cost)
 		const uint32_t nops = _nops_time(PROFILE_BEGIN_ADDR);
 		const uint32_t count = WRITE_ITERATIONS * WRITES_AN_ITERATION;
 
-		// Less the NOPs' loop, plus the cycle a NOP takes
-		cost->write_hundredths = (((writes - nops) * 100) / count) + 100;
+		// Less the NOPs' loop, plus the cycle a NOP takes. The control's two loops are one, and the first may read a
+		// tick less than the second: that is no cost, not a negative one
+		cost->write_hundredths = (((writes > nops) ? ((writes - nops) * 100) : 0) / count) + 100;
 
 		const uint32_t zones = _zones_time();
 		const uint32_t bare = _bare_time();
