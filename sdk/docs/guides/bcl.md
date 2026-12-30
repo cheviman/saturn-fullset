@@ -1,5 +1,7 @@
 # Compressed files
 
+To pack something on the console, a saved game say, see [packing a saved game](state_pack.md).
+
 libbcl unpacks files the build packed. A packed file takes less of the disc and loads sooner: on a console's own drive
 a program of 110,644 bytes took 340 ms packed and 524 ms as it is. The format is LZ4, the fastest of those measured
 there.

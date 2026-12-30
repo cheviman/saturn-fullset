@@ -13,6 +13,12 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **A saved game packed on the console** (`state_pack.h`, libbcl, #1259): the program describes its state once, as grids of
+  bytes and tables of records, and the same function packs it and puts it back. Over 74 real states of 168 KB it gives 22 KB
+  on average, where LZ4 gives 50. 128 KB of grids take 4.2 s to pack and 4.0 to unpack on the emulator, on either SH-2, in
+  216 KB of memory that the program gives. A damaged one is refused before anything is written.
+- **A quick LZ4 packer for the console** (`bcl_lz4_compress()`, `bcl/bcl.h`, #1259), whose blocks `bcl_lz4_decompress()`
+  reads: 128 KB in 0.19 s on the emulator, with 8 KB of memory.
 - **A list that ends just after V-blank-in can be shown in that blank** (`vdp1_sync_late_set()`, #1211): in the variable
   mode its frame buffer change goes in the same V blank without the erase, and the next list's covering polygon grows to the
   whole screen, instead of waiting a field. `vdp1_sync_change_blank_get()` counts them. Off by default.
