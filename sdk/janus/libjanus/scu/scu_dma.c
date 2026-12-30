@@ -91,7 +91,7 @@ __scu_dma_refusal(uintptr_t dst, uintptr_t src, size_t len, size_t len_max)
 {
     return scu_dma_refusal_get(dst, src, len, len_max);
 }
-
+#ifndef NDEBUG /* With it nothing calls this, and its reference alone would link the assert (#1149) */
 void __noreturn
 __scu_dma_refused(const char *func, scu_dma_refusal_t refusal, uintptr_t dst, uintptr_t src, size_t len)
 {
@@ -119,7 +119,7 @@ __scu_dma_refused(const char *func, scu_dma_refusal_t refusal, uintptr_t dst, ui
     /* What assert calls, picolibc's name for it (#48) */
     __janus_assert_fail(func, why);
 }
-
+#endif /* !NDEBUG */
 /* A handle's transfer as the level would run it: in direct mode DxR, DxW and DxC, 0 there being the register's
  * largest; in indirect mode the table at DxW, whose entries are not looked at, since they may be written after. With
  * NDEBUG nothing is checked, as with assert() */
