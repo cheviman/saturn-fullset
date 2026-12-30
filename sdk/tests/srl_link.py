@@ -3,9 +3,10 @@
 Name:         srl_link.py
 Description:  SaturnRingLib's samples linked against our libraries with their own makefiles, and booted on the native
               (#932)
-Version:      0.3.0
+Version:      0.3.1
 Created:      21-12-2026
-Modified:     24-12-2026 (0.2.0: #933's six samples; 0.3.0: the eight with sound and the movie, their discs with
+Modified:     30-12-2026 (0.3.1: the step is the V-blank-out's interrupt, as a program late for its frame writes no
+              FBCR, #1206); 24-12-2026 (0.2.0: #933's six samples; 0.3.0: the eight with sound and the movie, their discs with
               the files and the audio tracks shared.mk gives them, #935, #936; 6 at once)
 Author:       Sebastian Toyos
 
@@ -24,8 +25,8 @@ What is checked for each sample:
 - its makefile, up to convert_binary (0.bin), ends well: its sources compile and link with its own flags;
 - the linked ELF has no undefined symbol: the link line has no --no-undefined of ours, so it is read, not assumed;
 - with --boot, its disc runs, its last frame isn't of one colour, and in the last frames libsgl's step at each V-blank-out
-  still comes (its write of FBCR, #582): a function of slIntFunction's that ends past the V-blank-out loses it, and
-  slSynch never returns (#1006). The smooth teapot did that, title and all, until #933, and passed while what was counted
+  still comes (its interrupt; its write of FBCR until #1206, which a late frame doesn't have): a function of
+  slIntFunction's that ends past the V-blank-out loses it, and slSynch never returns (#1006). The smooth teapot did that, title and all, until #933, and passed while what was counted
   was the VDP2's transfer at the V-blank-in, which goes on.
   The frames are written side by side to sheet.png to be looked at: what they should show isn't checked here (#934).
   A sample whose main returns after one picture (RETURNS) has only its frame checked;
@@ -133,9 +134,8 @@ FRAMES = 1500
 # two that the first and the last frame may cut.
 EVENTS_FRAMES = 16
 STEPS_MIN = EVENTS_FRAMES - 2
-# FBCR, VDP1's frame buffer change register (ST-013-R3, 4.2: 25D00002H), in the 27 bits --events prints.
-FBCR = 0x05D00002
-ACCESS = re.compile(r"ev w\d a=([0-9a-f]+) ")
+# The V-blank-out's interrupt taken by the master, vector 41H (SCU_IC_INTERRUPT_VBLANK_OUT, Janus's scu/ic.h).
+STEP = re.compile(r"ev irq l=\d+ v=41 m=")
 
 # The file --control takes out of libsgl.a and the name every sample must miss then.
 CONTROL_SOURCE = "gfs.c"
@@ -367,7 +367,7 @@ def boot(args, run, name, sample, kit, folder):
 	code, lines, stderr = framecheck.run_emulator(run, cue, frames, png, extra_args=extra)
 	if code != 0:
 		return f"the emulator exited {code}: {(stderr.splitlines() or lines or [''])[-1]}", ""
-	steps = sum(1 for access in map(ACCESS.match, lines) if access and int(access.group(1), 16) == FBCR)
+	steps = sum(1 for line in lines if STEP.match(line))
 	width, height, rgba = framecheck.read_rgba(png)
 	colours = len({bytes(rgba[i:i + 4]) for i in range(0, len(rgba), 4)})
 	detail = f"libsgl's step in {steps} of the last {EVENTS_FRAMES} V-blank-outs, {width}x{height}, {colours} colours"

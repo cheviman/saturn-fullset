@@ -4,9 +4,9 @@ Name:         sgl_synch_fbcr.py
 Description:  What libsgl writes to the VDP1's FBCR at each V-blank-out: the programs of
               spec/sgl/records/synch_fbcr.txt made again on libsgl, their writes compared V-blank-out by V-blank-out
               with the record, and a list longer than a field shown cut or whole (#1206)
-Version:      0.1.0
+Version:      0.1.1
 Created:      29-12-2026
-Modified:     29-12-2026
+Modified:     30-12-2026 (0.1.1: a stretch of drawing of one V-blank-out may be none in the other list, #1206)
 Author:       Sebastian Toyos
 
     py sdk/tests/sgl_synch_fbcr.py <build> [--runs 1,3,42] [--keep FOLDER] [--emulator native|PATH] [--config INI]
@@ -22,7 +22,8 @@ is compared is the word FBCR gets at each V-blank-out from the first of frame 0,
 TVSTAT and DMA the record gives too. With the dynamic frame the record also gives what EDSR's CEF read, and how many
 V-blank-outs find the VDP1 drawing is its list's and its machine's: libsgl's list of a large load ends one V-blank
 sooner or later than SGL's. Where a run differs, it is compared again with every stretch of V-blank-outs that found
-the VDP1 drawing taken as one, so the word at each other V-blank-out must still be the record's. A run also passes where each V-blank-out that differs
+the VDP1 drawing let be one V-blank-out longer or shorter, down to none, so the word at each other V-blank-out must
+still be the record's. A run also passes where each V-blank-out that differs
 is one that found libsgl's list still being drawn, and wrote nothing, where SGL's had ended. The report says which. In double-density interlace the field a run starts in isn't its program's, so
 the record's sequence is taken from either field. A write more than WRITE_WINDOW cycles after its V-blank-out is a
 call's (slDynamicFrame's) and isn't compared.
@@ -190,13 +191,24 @@ def writes(events):
 	return [(cef, "-" if not s else "/".join(f"{w:04X}" for w in sorted(s))) for _, cef, s in blanks], late
 
 
-def drawing_as_one(blanks):
-	"""The V-blank-outs with each stretch that found the VDP1 drawing, and wrote nothing, taken as one."""
-	out = []
-	for cef, word in blanks:
-		if not (out and (cef, word) == ("b", "-") and out[-1] == (cef, word)):
-			out.append((cef, word))
-	return out
+def same_but_drawing(want, got):
+	"""Whether got is want with each stretch that found the VDP1 drawing, and wrote nothing, at most one V-blank-out
+	longer or shorter: a list that ends beside a V-blank-out falls on either side of it."""
+	def stretch(blanks, at):
+		end = at
+		while end < len(blanks) and blanks[end] == ("b", "-"):
+			end += 1
+		return end
+
+	i = j = 0
+	while i < len(want):
+		i_end, j_end = stretch(want, i), stretch(got, j)
+		if i_end == len(want):			# the record ends drawing: ours may go on
+			return j_end - j >= i_end - i - 1
+		if abs((i_end - i) - (j_end - j)) > 1 or j_end >= len(got) or got[j_end] != want[i_end]:
+			return False
+		i, j = i_end + 1, j_end + 1
+	return True
 
 
 def compare(want, got, interlaced):
@@ -320,11 +332,10 @@ def main():
 				f", first at {first}: {ours[first][1] if first < len(ours) else 'none'}, "
 				f"the record has {want[first][1]}")
 			if ended and not good and any(cef == "b" for cef, _word in want):
-				short, mine = drawing_as_one(want), drawing_as_one(ours)
 				wrong = [k for k in range(len(want)) if k >= len(ours) or ours[k][1] != want[k][1]]
-				if mine[:len(short)] == short:
+				if same_but_drawing(want, ours):
 					good = True
-					text += "; the same with each stretch of drawing taken as one"
+					text += "; the same with a stretch of drawing one V-blank-out longer or shorter"
 				elif all(k < len(ours) and ours[k] == ("b", "-") and want[k][0] == "e" for k in wrong):
 					good = True
 					text += "; libsgl's list was still being drawn there"
