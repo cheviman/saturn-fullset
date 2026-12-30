@@ -202,8 +202,9 @@ _full_heap(void)
 	CASE("fopen_no_buffer", _fopen());
 	_empty();
 
-	// The second fails, the FILE: the heap has a hole that only the buffer fits.
-	void * const hole = malloc(BUFFER_SIZE);
+	// The second fails, the FILE: the heap has a hole that only the buffer fits. Volatile: GCC drops a malloc and its
+	// free with nothing of the block used between, and the hole with them.
+	void * volatile hole = malloc(BUFFER_SIZE);
 
 	_fill();
 	free(hole);
