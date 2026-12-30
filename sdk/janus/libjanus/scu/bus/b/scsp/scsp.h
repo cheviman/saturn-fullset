@@ -14,7 +14,7 @@
  *    the program writes while it plays (#17, 30-11-2026), by the CPU or by the SCU's DMA (#1070,
  *    26-12-2026). The DSP is stopped by both starts, scsp_sound_init() and scsp_init(), and by scsp_dsp_stop() (#973,
  *    22-12-2026). A long sample takes one more ring for each more slot that plays it at once (#1130,
- *    28-12-2026).
+ *    28-12-2026). A feed's blocks can be shorter than CA's 4,096 samples (#1221, 30-12-2026).
  *
  *    A program that calls scsp_sound_init() embeds the driver with saturn_add_sound_driver(<program>)
  *    (sdk/cmake/saturn_m68k.cmake); without it the link stops at janus_sound_driver_m68k.
@@ -684,7 +684,19 @@ int32_t scsp_sound_song_tracks_set(uint32_t off);
  * stereo are 128 KB. How long the program may not write without a silence, from a full ring: blocks - 3 whole blocks,
  * 464 ms with 8 of them at 44.1 kHz (the block the slot is in, the one after it and the one being cleared can't be
  * counted on). The SH-2's time is in the calls below, at 26.8 MHz: in all 0.64 us a sample written, 5.6% of an SH-2
- * for 44.1 kHz stereo. The 68000 clears 4,096 samples a block a channel, 256 at each pass of its loop. */
+ * for 44.1 kHz stereo. The 68000 clears a block a channel, 256 samples at each pass of its loop.
+ *
+ * A short sound needs less than 4 blocks of 4,096 samples, 32 KB a channel: scsp_sound_feed_short_alloc() takes blocks
+ * of 256 samples up (#1221). 7 blocks of 512 are 7,180 bytes a channel: at 11,025 Hz 325 ms of ring, of which 4 blocks,
+ * 185 ms, may go by with nothing written. The driver follows such a feed by time (scsp/sound.h), so:
+ * - a block lasts at least 512 output samples, 11.6 ms: scsp_sound_feed_start() refuses a faster pitch. Blocks of 512
+ *   take up to 44.1 kHz;
+ * - under OCT 0, the bits of FNS that the pitch's shift may drop are played as 0: up to 1.7 cents low at OCT -1, 5 at
+ *   -2, 12 at -3 (none at 44100, 22050 or 11025 Hz, whose FNS is 0);
+ * - a change of the slot's pitch (scsp_sound_change()) has to keep the block's 512 samples, and costs the driver's place
+ *   up to 256 output samples each time: for a sound that changes pitch every frame, keep the 4,096;
+ * - the count's margin is a pass of the driver's loop under 256 samples. //? With many feeds and streams at once it
+ *   isn't measured. */
 /// @brief The most channels a feed can have: 2 (stereo).
 #define SCSP_SOUND_FEED_CHANNELS_MAX	2
 /* Where a stereo feed's two channels go: each on its own side only (DIPAN, ST-077-R2 p. 86, Table 4.28). */
@@ -701,6 +713,8 @@ typedef struct scsp_sound_feed {
 	uint8_t channels_max;
 	/// @brief Number of ring blocks per channel, 4 to 15.
 	uint8_t blocks;
+	/// @brief Samples a block: SCSP_SOUND_RING_BLOCK, or a short one's.
+	uint16_t block_samples;
 	/* The play's: its slots, from this one up, and how many. */
 	/// @brief First slot the feed plays on.
 	uint8_t slot;
@@ -750,6 +764,22 @@ typedef struct scsp_sound_feed {
 /// int32_t err = scsp_sound_feed_alloc(&feed, 2, 8);
 /// @endcode
 int32_t scsp_sound_feed_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks);
+
+/// @brief scsp_sound_feed_alloc() with blocks of fewer than 4,096 samples, for a small ring (#1221).
+/// @details Sound RAM: SCSP_SOUND_FEED_SHORT_PART_SIZE(blocks, samples) a channel. What it asks of the pitch is above.
+/// The feed is used as any other; scsp_sound_feed_entered_get() counts its blocks.
+/// @param feed Receives the initialised feed structure.
+/// @param channels Maximum channels for the feed, 1 or 2.
+/// @param blocks Number of ring blocks, SCSP_SOUND_FEED_BLOCKS_MIN to _MAX.
+/// @param samples Samples a block: a multiple of SCSP_SOUND_FEED_BLOCK_MIN up to SCSP_SOUND_RING_BLOCK.
+/// @return As scsp_sound_feed_alloc().
+///
+/// ### Example
+/// @code{.c}
+/// scsp_sound_feed_t voice;
+/// int32_t err = scsp_sound_feed_short_alloc(&voice, 1, 7, 512); // 7,180 bytes of sound RAM
+/// @endcode
+int32_t scsp_sound_feed_short_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks, uint16_t samples);
 
 /* Begins a play of channels channels on the slots from slot up: what they played stops, and the driver clears the
  * ring. Queued, a command a channel (some 20 us each); after an error the feed isn't open, and this may be called
@@ -892,7 +922,7 @@ int32_t scsp_sound_feed_start(scsp_sound_feed_t *feed, const scsp_sound_play_t *
 uint32_t scsp_sound_feed_ahead_get(const scsp_sound_feed_t *feed);
 
 /* The driver's count of the blocks the slot has entered: a position in the sound, to the block. */
-/// @brief The blocks of 4,096 samples the slot has entered since the feed started, modulo 65,536.
+/// @brief The blocks the slot has entered since the feed started, of 4,096 samples or a short feed's, modulo 65,536.
 ///
 /// @details The slot plays in the block of this number, counted from the sound's first, the silence of an underrun
 /// counted too. With the CPU's timer it places the slot within the block (codec/video_play.h). The driver updates it in

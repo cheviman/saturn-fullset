@@ -2,9 +2,10 @@
  *    Name:         scsp_feed.c
  *    Description:  The SH-2 side of the sound driver's feeds (scsp.h, #17): a ring in sound RAM for each channel that
  *                  the program fills while the slots play it, and the two counters it shares with the driver.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     26-12-2026 (0.2.0: the samples by the SCU's DMA, when the program asks, #1070)
+ *    Modified:     30-12-2026 (0.3.0: blocks shorter than CA's 4096 samples, #1221);
+ *                  26-12-2026 (0.2.0: the samples by the SCU's DMA, when the program asks, #1070)
  *    Author:       Sebastian Toyos
  */
 
@@ -38,7 +39,10 @@
 #define BLOCKS_CLEAR_OF_SLOT	2
 #define BLOCKS_AFTER_DELAY	3
 
-#define BLOCK			SCSP_SOUND_RING_BLOCK
+// $10's OCT, a 4-bit two's complement, and FNS, added to 1024 (ST-077-R2 p. 73).
+#define OCT_SIGN		8
+#define OCT_MASK		15
+#define PITCH_ONE		1024
 #define WORD_SIZE		2
 #define LONG_SHIFT		16
 #define LONG_MASK		3
@@ -75,7 +79,26 @@ static volatile bool _dma_started __uncached;
 static uint32_t
 _part_address(const scsp_sound_feed_t *feed, uint32_t part)
 {
-	return feed->address + part * SCSP_SOUND_FEED_PART_SIZE((uint32_t)feed->blocks);
+	return feed->address + part * SCSP_SOUND_FEED_SHORT_PART_SIZE((uint32_t)feed->blocks, (uint32_t)feed->block_samples);
+}
+
+// The samples of the whole ring, and where its LEA is.
+static uint32_t
+_ring_samples(const scsp_sound_feed_t *feed)
+{
+	return (uint32_t)feed->blocks * feed->block_samples;
+}
+
+// Whether a block lasts long enough at a pitch for the driver to follow a short one (scsp/sound.h):
+// SCSP_SOUND_FEED_BLOCK_PLAYS output samples by (1024 + FNS) / 1024 by 2^OCT fit in it.
+static bool
+_block_lasts(const scsp_sound_feed_t *feed, int8_t oct, uint16_t fns)
+{
+	const uint32_t played = SCSP_SOUND_FEED_BLOCK_PLAYS * (PITCH_ONE + fns);
+	const uint32_t block = (uint32_t)feed->block_samples * PITCH_ONE;
+	const int32_t octave = (int32_t)((oct + OCT_SIGN) & OCT_MASK) - OCT_SIGN;
+
+	return (octave < 0) ? (played >> -octave) <= block : played <= (block >> octave);
 }
 
 // A word of a part's status, which the driver writes.
@@ -253,10 +276,12 @@ _dma_start(uint32_t xfers)
 }
 
 int32_t
-scsp_sound_feed_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks)
+scsp_sound_feed_short_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks, uint16_t samples)
 {
 	if (feed == NULL || channels < 1 || channels > SCSP_SOUND_FEED_CHANNELS_MAX ||
-	    blocks < SCSP_SOUND_FEED_BLOCKS_MIN || blocks > SCSP_SOUND_FEED_BLOCKS_MAX) {
+	    blocks < SCSP_SOUND_FEED_BLOCKS_MIN || blocks > SCSP_SOUND_FEED_BLOCKS_MAX ||
+	    samples < SCSP_SOUND_FEED_BLOCK_MIN || samples > SCSP_SOUND_RING_BLOCK ||
+	    samples % SCSP_SOUND_FEED_BLOCK_MIN != 0) {
 		return SCSP_SOUND_ERROR_ARGUMENT;
 	}
 	// No sound RAM at all is free only before scsp_sound_init(), or when it's full to the last byte.
@@ -264,7 +289,8 @@ scsp_sound_feed_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks)
 		return SCSP_SOUND_ERROR_NOT_LOADED;
 	}
 
-	const uint32_t address = __scsp_sound_take(channels * SCSP_SOUND_FEED_PART_SIZE((uint32_t)blocks));
+	const uint32_t address =
+	    __scsp_sound_take(channels * SCSP_SOUND_FEED_SHORT_PART_SIZE((uint32_t)blocks, (uint32_t)samples));
 
 	if (address == 0) {
 		return SCSP_SOUND_ERROR_NO_ROOM;
@@ -273,13 +299,20 @@ scsp_sound_feed_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks)
 	*feed = (scsp_sound_feed_t) {
 		.address = address,
 		.channels_max = channels,
-		.blocks = blocks
+		.blocks = blocks,
+		.block_samples = samples
 	};
 	// So the status of a part never opened isn't taken for a play's: no turn is 0.
 	for (uint32_t part = 0; part < channels; part++) {
 		*(volatile uint16_t *)SOUND_RAM(_part_address(feed, part) + SCSP_SOUND_FEED_S_TURN) = 0;
 	}
 	return SCSP_SOUND_OK;
+}
+
+int32_t
+scsp_sound_feed_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks)
+{
+	return scsp_sound_feed_short_alloc(feed, channels, blocks, SCSP_SOUND_RING_BLOCK);
 }
 
 int32_t
@@ -319,6 +352,7 @@ scsp_sound_feed_open(scsp_sound_feed_t *feed, uint8_t slot, uint8_t channels)
 		e[E(SCSP_SOUND_E_SA_LO)] = (uint16_t)(address & ADDRESS_LO_MASK);
 		e[E(SCSP_SOUND_E_FEED_BLOCKS)] = feed->blocks;
 		e[E(SCSP_SOUND_E_FEED_TURN)] = feed->turn;
+		e[E(SCSP_SOUND_E_FEED_SAMPLES)] = feed->block_samples;
 
 		const int32_t result = __scsp_sound_queue(e);
 
@@ -340,20 +374,20 @@ scsp_sound_feed_room_get(scsp_sound_feed_t *feed)
 
 	const int16_t blocks = (int16_t)(_cleared(feed) - feed->block);
 
-	return (blocks > 0) ? (uint32_t)blocks * BLOCK - feed->offset : 0;
+	return (blocks > 0) ? (uint32_t)blocks * feed->block_samples - feed->offset : 0;
 }
 
 uint32_t
 scsp_sound_feed_ahead_get(const scsp_sound_feed_t *feed)
 {
 	if (!feed->playing) {
-		return (uint32_t)feed->block * BLOCK + feed->offset;
+		return (uint32_t)feed->block * feed->block_samples + feed->offset;
 	}
 
 	// From the end of the block the slot is in: what is left of that one isn't known.
 	const int16_t blocks = (int16_t)(feed->block - _status(feed, 0, SCSP_SOUND_FEED_S_ENTERED) - 1);
 
-	return (blocks >= 0) ? (uint32_t)blocks * BLOCK + feed->offset : 0;
+	return (blocks >= 0) ? (uint32_t)blocks * feed->block_samples + feed->offset : 0;
 }
 
 uint16_t
@@ -403,7 +437,7 @@ scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, u
 	while (done < count) {
 		// Looked at again for each block, so no more than a block's copy is written between two looks.
 		const uint32_t room = scsp_sound_feed_room_get(feed);
-		uint32_t run = BLOCK - feed->offset;
+		uint32_t run = feed->block_samples - feed->offset;
 
 		if (run > count - done) {
 			run = count - done;
@@ -418,7 +452,7 @@ scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, u
 		for (uint32_t part = 0; part < feed->channels; part++) {
 			const uint32_t ring = _part_address(feed, part) + SCSP_SOUND_FEED_RING;
 
-			const uint32_t to = ring + ((uint32_t)feed->ring_block * BLOCK + feed->offset) * WORD_SIZE;
+			const uint32_t to = ring + ((uint32_t)feed->ring_block * feed->block_samples + feed->offset) * WORD_SIZE;
 
 			if (!dma || !_dma_add(&xfers, to, samples[part] + done, run)) {
 				_copy(to, samples[part] + done, run);
@@ -427,14 +461,13 @@ scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, u
 			}
 			if (feed->ring_block == 0 && feed->offset == 0) {
 				// The sample at LEA, which the slot plays into the ring's first (scsp/sound.h).
-				*(volatile int16_t *)SOUND_RAM(ring + SCSP_SOUND_FEED_LEA((uint32_t)feed->blocks) * WORD_SIZE) =
-				    samples[part][done];
+				*(volatile int16_t *)SOUND_RAM(ring + _ring_samples(feed) * WORD_SIZE) = samples[part][done];
 			}
 		}
 		feed->silent = false;
 		done += run;
 		feed->offset += run;
-		if (feed->offset == BLOCK) {
+		if (feed->offset == feed->block_samples) {
 			feed->offset = 0;
 			feed->block++;
 			feed->ring_block++;
@@ -456,7 +489,8 @@ int32_t
 scsp_sound_feed_start(scsp_sound_feed_t *feed, const scsp_sound_play_t *play)
 {
 	if (feed == NULL || play == NULL || feed->playing || play->oct < SCSP_SOUND_OCT_MIN || play->oct > SCSP_SOUND_OCT_MAX ||
-	    play->fns > SCSP_SOUND_FNS_MAX || play->pan > SCSP_SOUND_PAN_MAX) {
+	    play->fns > SCSP_SOUND_FNS_MAX || play->pan > SCSP_SOUND_PAN_MAX ||
+	    (feed->block_samples < SCSP_SOUND_RING_BLOCK && !_block_lasts(feed, play->oct, play->fns))) {
 		return SCSP_SOUND_ERROR_ARGUMENT;
 	}
 	// What isn't written has to be clear before it's heard, and what is written, there.
