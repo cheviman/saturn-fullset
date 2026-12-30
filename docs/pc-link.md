@@ -66,12 +66,13 @@ chevoz f3ef7547, 29-12-2026, with `tests/pc_link_guest` with and without bytes a
 - **The program's loop**, which here masks no stretch of its own, and V-blank-out's handler and the others, which are
   at lower levels, delayed none.
 
-So 104,976 is not offered by interrupt, and no layout of a program's code makes it safe. At the third rate V-blank-in's
-3,502 cycles leave less than 340 of margin, and a program's own V-blank-in handlers, or an interrupt mask held for longer
+So 104,976 is not offered by interrupt, and no layout of a program's code makes it safe. At the third rate
+V-blank-in's 3,502 cycles leave less than 340 of margin, and a program's own V-blank-in handlers, what the DMA queue
+sends in the V blank (5,057 cycles in the one that uploads dbgio's font, #1233), or an interrupt mask held for longer
 than a character, lose characters there: then ask for the fourth, 52,488 or 55,930. By polling the server masks every
-interrupt from a command's first character to its answer: the program stands still, its V blanks too, for as long as the
-transfer lasts, which is right for a program that only waits for the PC. `//?` The console's rates are its own to say: a
-real access costs what the emulator says only as far as it was measured.
+interrupt from a command's first character to its answer: the program stands still, its V blanks too, for as long as
+the transfer lasts, which is right for a program that only waits for the PC. `//?` The console's rates are its own to
+say: a real access costs what the emulator says only as far as it was measured.
 
 Even at 52,488 a program can lose one: `tests/pc_link_guest` with a `log_error()` and a `printf()` each frame and its slave
 writing to work RAM without a pause loses a character about once in 40 KB, with V-blank-in's handler out of the cache, and
