@@ -6,14 +6,19 @@ Description:  Test satdisc against independent ISO 9660 readers: xorriso/osirrox
               ISO 9660 names of #248 against that reader and, where it is installed, against xorrisofs's own;
               the files' order of #912 against that reader's extents;
               the directory records' dates of #315 against that reader and, where it is installed, osirrox's.
-Version:      0.6.0
+              Our reader runs on every system, so no check is skipped for want of a program.
+Version:      0.7.0
 Created:      17-11-2026
-Modified:     28-12-2026 (0.6.0: every path under a folder whose name no ANSI code page writes, #1094);
+Modified:     30-12-2026 (0.7.0: the plain disc is read by our reader everywhere, and no longer exits 77 without
+              xorriso);
+              28-12-2026 (0.6.0: every path under a folder whose name no ANSI code page writes, #1094);
               24-12-2026 (0.5.0: the files' order, #912); 30-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is xorriso: an independent reader. A test written against satdisc's own output
-would fossilize its bugs.
+would fossilize its bugs. Windows and macOS have no xorriso, so there the reader is read_tree, written from
+ECMA-119 and not from satdisc; where xorriso is installed both read the same images against the same sources, which
+is what checks our reader.
 """
 
 import datetime
@@ -842,12 +847,6 @@ def main():
 			", 2156 keeps the byte's last year and the PVD's whole date, what isn't a whole number is refused (#336)" +
 			("" if shutil.which("osirrox") else " (osirrox not installed)"))
 
-	# Check for xorriso/osirrox first: on Windows CI there is no ISO reader,
-	# and 77 is ctest's SKIP_RETURN_CODE regardless of the satdisc path.
-	if shutil.which("xorriso") is None or shutil.which("osirrox") is None:
-		print("skip: xorriso/osirrox not installed")
-		return 77
-
 	if len(sys.argv) != 2:
 		print(f"usage: {sys.argv[0]} <path to satdisc>")
 		return 1
@@ -858,6 +857,7 @@ def main():
 		return 1
 
 	failures = []
+	xorriso = shutil.which("xorriso") is not None and shutil.which("osirrox") is not None
 
 	def fail(msg):
 		failures.append(msg)
@@ -997,43 +997,58 @@ def main():
 		if term != b"\xff" + b"CD001":
 			fail("sector 17 must be the terminator: 255 CD001")
 
-		# xorriso check
-		res = subprocess.run(
-			["xorriso", "-indev", str(iso_path), "-find", "/", "-type", "f"],
-			capture_output=True,
-			text=True
-		)
-		if res.returncode != 0:
-			fail(f"xorriso failed: {res.stderr}")
+		# The files, by our reader on every system: each the bytes of its source, the hidden one left out.
+		names = ["A.BIN", "ABS.TXT", "BIB.TXT", "CPY.TXT", "DATA.DAT", "ONE.BIN", "Z_LAST.BIN"]
+		got = read_tree(image, False)
+		if got is None:
+			fail("our reader finds no PVD")
 		else:
-			files = []
-			for line in res.stdout.splitlines():
-				line = line.strip()
-				if line.startswith("'") and line.endswith("'"):
-					line = line[1:-1]
-				files.append(line)
-			files.sort()
-			want = ["/A.BIN", "/ABS.TXT", "/BIB.TXT", "/CPY.TXT", "/DATA.DAT", "/ONE.BIN", "/Z_LAST.BIN"]
-			if files != want:
-				fail(f"xorriso reads these files: '{' '.join(files)}'; it must read: '{' '.join(want)}' (hidden files skipped)")
+			# A file's identifier is "NAME.EXT;1" (ECMA-119 7.5.1).
+			read = {name.split(";")[0]: data for name, data in got[0].items()}
+			if sorted(read) != names or got[1].keys() != {""}:
+				fail(f"our reader finds the files {sorted(read)} and the folders {sorted(got[1])}; want {names} in the root")
+			for f in names:
+				if f in read and read[f] != (cd_dir / f).read_bytes():
+					fail(f"{f} as our reader reads it differs from its source")
 
-		# osirrox check
-		res = subprocess.run(
-			["osirrox", "-indev", str(iso_path), "-extract", "/", str(extract_dir)],
-			capture_output=True,
-			text=True
-		)
-		if res.returncode != 0:
-			fail(f"osirrox failed: {res.stderr}")
-		else:
-			for f in ["A.BIN", "ABS.TXT", "BIB.TXT", "CPY.TXT", "DATA.DAT", "ONE.BIN", "Z_LAST.BIN"]:
-				src = cd_dir / f
-				dst = extract_dir / f
-				if not dst.exists():
-					fail(f"osirrox did not extract {f}")
-				else:
-					if src.read_bytes() != dst.read_bytes():
-						fail(f"{f} extracted by osirrox differs from its source")
+		# The same files by xorriso, where it is installed.
+		if xorriso:
+			res = subprocess.run(
+				["xorriso", "-indev", str(iso_path), "-find", "/", "-type", "f"],
+				capture_output=True,
+				text=True
+			)
+			if res.returncode != 0:
+				fail(f"xorriso failed: {res.stderr}")
+			else:
+				files = []
+				for line in res.stdout.splitlines():
+					line = line.strip()
+					if line.startswith("'") and line.endswith("'"):
+						line = line[1:-1]
+					files.append(line)
+				files.sort()
+				want = [f"/{f}" for f in names]
+				if files != want:
+					fail(f"xorriso reads these files: '{' '.join(files)}'; it must read: '{' '.join(want)}' (hidden files skipped)")
+
+			# And each file as osirrox extracts it.
+			res = subprocess.run(
+				["osirrox", "-indev", str(iso_path), "-extract", "/", str(extract_dir)],
+				capture_output=True,
+				text=True
+			)
+			if res.returncode != 0:
+				fail(f"osirrox failed: {res.stderr}")
+			else:
+				for f in names:
+					src = cd_dir / f
+					dst = extract_dir / f
+					if not dst.exists():
+						fail(f"osirrox did not extract {f}")
+					else:
+						if src.read_bytes() != dst.read_bytes():
+							fail(f"{f} extracted by osirrox differs from its source")
 
 		# cue check
 		cue_path = out_dir / "test.cue"
@@ -1081,7 +1096,8 @@ def main():
 			print(f)
 		return 1
 
-	print("ok: xorriso reads every file identical to its source; PVD, system area and cue as specified")
+	print("ok: every file reads back identical to its source" + (", by our reader and by xorriso" if xorriso else
+		" (our reader; xorriso not installed)") + "; PVD, system area and cue as specified")
 	return 0
 
 
