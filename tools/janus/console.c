@@ -3,9 +3,9 @@
  *    Description:  janus run --mcp --port (#900): the emulator's MCP tools, by their names and shapes, answered by a real
  *                  Saturn over the PC link (docs/pc-link.md), and by gdb's stub on the same line for what needs the program
  *                  stopped
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      27-12-2026
- *    Modified:     28-12-2026 (0.1.1: the caller's files inside one folder; 0.1.2: a session begins as gdb's does, #1127; 0.2.0:
+ *    Modified:     29-12-2026 (0.2.1: #1215), 28-12-2026 (0.1.1: the caller's files inside one folder; 0.1.2: a session begins as gdb's does, #1127; 0.2.0:
  *                  the frame composed on the PC, #1090)
  *    Author:       Sebastian Toyos
  *
@@ -269,7 +269,7 @@ static int silent(console *c, int status)
 	c->listening = 0;
 	port_drain();
 	return refuse(c, "%s at %s, %lu bits a second: the program there has to have the PC link's server open (pc_link_open(), "
-		"docs/pc-link.md) at that rate", link_status_text(status), c->port, c->line.speed);
+		"docs/pc-link.md) at that rate%s", link_status_text(status), c->port, c->line.speed, link_speed_note(c->line.speed));
 }
 
 static void log_line_add(console *c, const char *text, size_t size)
@@ -894,7 +894,7 @@ static cJSON *tool_load(console *c, const cJSON *args)
 			return o;
 		}
 	}
-	refuse(c, "the program was sent and started, and it doesn't answer: it may have no PC link, or open it at another rate than %lu", c->line.speed);
+	refuse(c, "the program was sent and started, and it doesn't answer: it may have no PC link, or open it at another rate than %lu%s", c->line.speed, link_speed_note(c->line.speed));
 	return NULL;
 fail:
 	free(program);

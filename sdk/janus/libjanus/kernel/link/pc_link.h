@@ -3,9 +3,9 @@
  *    Description:  A server for a PC on the other end of the master's SCI (#1076): it takes a block of memory, gives one
  *                  and runs a program, with antime's USB cartridge's commands as libssusb speaks them, and takes the
  *                  program's own assets converted again (#28)
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      27-12-2026
- *    Modified:     29-12-2026 (0.3.0: reception by the DMAC, #1081), 28-12-2026 (0.2.0: the program held while a PC reads its picture, #1090), 28-12-2026 (0.2.1:
+ *    Modified:     29-12-2026 (0.4.0: by interrupt no faster than N + 1 = 3, #1215; 0.3.0: reception by the DMAC, #1081), 28-12-2026 (0.2.0: the program held while a PC reads its picture, #1090), 28-12-2026 (0.2.1:
  *                  PC_LINK_STAGING_RUN_SIZE is 256, with the run shared with program_exec(), #1138)
  *    Author:       Sebastian Toyos
  *
@@ -90,8 +90,11 @@ typedef struct pc_link_area {
 /// @brief How the server receives.
 typedef enum pc_link_receive {
 	/// By the SCI's receive interrupt: the program's loop polls when it can, once a frame or less. The SCI holds one
-	/// character while the next comes, so nothing may keep the interrupts masked for longer than a character: Janus's own
-	/// V-blank ones do at 104977 bit/s, and don't at 52488 (190 us a character).
+	/// character while the next comes, so nothing may keep the interrupts masked for longer than a character. Janus's own
+	/// V-blank-in handler runs at the SCI's highest level for up to 130 us, so pc_link_open() takes no rate faster than
+	/// 69,985 bit/s at 320 dots (74,574 at 352): 104,977 and above are by @ref PC_LINK_RECEIVE_POLL or
+	/// @ref PC_LINK_RECEIVE_DMA. A program whose own handlers take longer than a character still loses, and then asks for
+	/// a lower rate.
 	PC_LINK_RECEIVE_INTERRUPT = 0,
 	/// In pc_link_poll() alone, for a program that does nothing but poll: once a command starts it stays there until the
 	/// command ends, with every interrupt masked, so it keeps up at the highest rate. No V-blank is handled meanwhile and
@@ -147,7 +150,8 @@ typedef struct pc_link_config {
 typedef enum pc_link_result {
 	/// The server is open.
 	PC_LINK_OK            = 0,
-	/// The SCI can't make that rate well enough for the PC to read it.
+	/// The SCI can't make that rate well enough for the PC to read it, or it is by interrupt and faster than
+	/// @ref PC_LINK_RECEIVE_INTERRUPT takes.
 	PC_LINK_ERROR_RATE    = 1,
 	/// The staging buffer isn't 4 bytes aligned, isn't whole in work RAM, or is too small to be of use.
 	PC_LINK_ERROR_STAGING = 2,
@@ -257,7 +261,8 @@ extern void pc_link_poll(void);
 ///
 /// @details It divides the CPU's clock by a whole number: at 26.8741 MHz (NTSC, 320 dots) by 209,954, 104,977, 69,985,
 /// 52,489..., at 28.6364 MHz (352) by 223,722, 111,861, 74,574, 55,930... A USB adapter takes any of them. By interrupt
-/// the fourth is the one that holds beside a program's own V-blank handlers; docs/pc-link.md has what was measured.
+/// the third is the highest taken, and the fourth leaves more room for a program's own V-blank handlers;
+/// docs/pc-link.md has what was measured.
 /// @return Bits per second, 0 with no server open.
 ///
 /// ### Example

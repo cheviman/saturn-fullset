@@ -3,9 +3,9 @@
 Name:         pc_link_disc.py
 Description:  The PC link (#1076) on the native emulator: this program is the PC. It writes memory, runs a program and reads
               back what that one wrote and logged (#1080), damages what goes by, and says which rates each way of receiving keeps up with
-Version:      0.3.0
+Version:      0.4.0
 Created:      27-12-2026
-Modified:     29-12-2026 (0.3.0: reception by DMA, #1081), 28-12-2026 (0.2.1: Server takes more of the emulator's arguments, #1090), 27-12-2026
+Modified:     29-12-2026 (0.4.0: --rates fails on every rate the server takes that loses, with padded programs, #1215; 0.3.0: reception by DMA, #1081), 28-12-2026 (0.2.1: Server takes more of the emulator's arguments, #1090), 27-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/pc_link_disc.py <repository's build of the sdk> [--rates] [the emulator's options]
@@ -40,6 +40,8 @@ POLL, WIDE, LOG, RETURN, DMA, SMALL, TAKEN, STEAL = 1, 2, 4, 8, 16, 32, 64, 128
 STATS, TAKEN_AT, STOLEN_AT = 0x00200180, REQUEST + 56, REQUEST + 60
 ASSET_SIZE, ASSET_LAYOUT, ASSET_COMMAND = 0x200, 0x4E313038, 0x42
 ERROR_DMAC = 8
+ERROR_RATE = 1
+UPLOADS = 4	# of 16 KB, at each rate near the fastest an interrupt takes: one upload alone may miss a V blank
 FRAMES = 10000000
 # The server gives a command up 2 seconds after the last byte; the PC waits for more than that of the emulator's time
 WAIT = 120.0
@@ -449,17 +451,12 @@ def dma(server, program):
 	if not check(rate_return(server, CLOCK), "and back to the rate that works"):
 		return
 
-	# Control: the same rate by interrupt, with the same program.
-	if not check(guest_open(server, program, 1, 0), "control: the program by interrupt at the same rate goes up"):
+	# The same rate by interrupt is one the server doesn't take (#1215).
+	if not check(guest_open(server, program, 1, 0), "by interrupt at the same rate the program goes up"):
 		return
-	lost = 0
-	for turn in range(3):
-		try:
-			lost += server.upload(VRAM, data[:0x4000], wait=20.0) != OK
-		except Silence:
-			lost += 1
-		server.drain(2.5)
-	check(lost > 0, "control: by interrupt %d of 3 uploads of 16 KB are lost" % lost)
+	server.ready()
+	result = rate_result(server)
+	check(result == ERROR_RATE, "and pc_link_open() refuses it", result)
 
 
 def dma_channel(server, program):
@@ -498,10 +495,34 @@ def rate_return(server, clock):
 	return False
 
 
-def rates(server, program, restart):
-	"""16 KB up and down at each rate, in each way of receiving. Then the program is told to go back to a rate that works, so one
-	that doesn't is no worse for the next. By interrupt, above the rate that works, not even that order may get there: `restart`
-	boots another emulator then. Returns the server in use."""
+def rate_result(server):
+	"""What pc_link_open() said to the program that has just gone up, asked until it is heard."""
+	for _ in range(5):
+		server.drain(1.0)
+		try:
+			return struct.unpack(">I", server.download(REQUEST + 16, 4, 20.0))[0]
+		except Silence:
+			pass
+	return None
+
+
+def transfer(server, data):
+	"""16 KB up and down: whether both were right, and what each did."""
+	up = down = "no answer"
+	try:
+		up = server.upload(VRAM, data)
+		server.drain(1.0)
+		down = server.download(VRAM, len(data), 20.0) == data
+	except Silence as e:
+		down = str(e)
+	return up == OK and down is True, "%s; %s" % ("ok" if up == OK else "lost (%s)" % up, "ok" if down is True else down)
+
+
+def rates(server, programs, restart):
+	"""16 KB up and down at each rate, in each way of receiving, for every rate the server takes: one it takes loses nothing.
+	By interrupt, near the fastest one, with the code of the program in several places (#1215), and more than one upload. Then
+	the program is told to go back to a rate that works; if not even that gets there, `restart` boots another emulator.
+	Returns the server in use."""
 	data = noise(0x4000, 99)
 	server.ready()
 	print("     rate, dots, by: 16 KB up; 16 KB down")
@@ -509,29 +530,35 @@ def rates(server, program, restart):
 		for way in (0, POLL, DMA):
 			for divisor in (1, 2, 3, 4, 8):
 				asked = rate_near(clock, divisor)
-				name = "%d, %d, %s" % (asked, 352 if flags else 320, {0: "interrupt", POLL: "polling", DMA: "DMA"}[way])
-				server.upload(REQUEST, struct.pack(">IIIIII", REQUEST_MAGIC, divisor, asked, flags | way, 0xFF, 0))
-				if not check(server.upload(PROGRAM, program, EXECUTE) == OK, name + ": the program goes up"):
-					return server
-				up = down = "no answer"
-				server.drain(2.0)
-				try:
-					up = server.upload(VRAM, data)
+				for padding, program in programs:
+					if padding and (way or divisor > 3):
+						continue
+					name = "%d, %d, %s" % (asked, 352 if flags else 320, {0: "interrupt", POLL: "polling", DMA: "DMA"}[way])
+					name += ", %d bytes of padding" % padding if padding else ""
+					server.upload(REQUEST, struct.pack(">IIIIII", REQUEST_MAGIC, divisor, asked, flags | way, 0xFF, 0))
+					if not check(server.upload(PROGRAM, program, EXECUTE) == OK, name + ": the program goes up"):
+						return server
+					result = rate_result(server)
+					if result == ERROR_RATE and not way and divisor < 3:
+						print("     %s: not offered" % name, flush=True)
+						continue
+					if not check(result == 0, name + ": the server opens", result):
+						server = restart()
+						server.ready()
+						continue
 					server.drain(1.0)
-					down = server.download(VRAM, len(data), 20.0) == data
-				except Silence as e:
-					down = str(e)
-				good = up == OK and down is True
-				print("     %s: %s; %s" % (name, "ok" if up == OK else "lost (%s)" % up, "ok" if down is True else down), flush=True)
-				if divisor >= 4 or way:
+					good, what = True, ""
+					for _ in range(1 if way or divisor > 3 else UPLOADS):
+						good, what = transfer(server, data)
+						if not good:
+							break
+					print("     %s: %s" % (name, what), flush=True)
 					check(good, name)
-				if rate_return(server, clock):
-					continue
-				if way or divisor >= 4:
-					check(False, name + ": back to the rate that works")
-					return server
-				server = restart()
-				server.ready()
+					if rate_return(server, clock):
+						continue
+					check(not good, name + ": back to the rate that works")
+					server = restart()
+					server.ready()
 	return server
 
 
@@ -553,6 +580,8 @@ def main():
 	build = pathlib.Path(args.build)
 	sample = build / "samples" / "pc_link" / "pc_link"
 	program = (build / "tests" / "pc_link_guest" / "pc_link_guest.bin").read_bytes()
+	padded = [(padding, (build / "tests" / "pc_link_guest" / ("pc_link_guest_pad%d.bin" % padding)).read_bytes())
+		for padding in (256, 1024, 2048)]
 	server = None
 	try:
 		server = Server(run, sample.with_suffix(".cue"))
@@ -564,7 +593,7 @@ def main():
 				server = Server(run, sample.with_suffix(".cue"))
 				return server
 
-			server = rates(server, program, restart)
+			server = rates(server, [(0, program), *padded], restart)
 		else:
 			protocol(server, program, sample.with_suffix(".bin").read_bytes())
 			dma(server, program)

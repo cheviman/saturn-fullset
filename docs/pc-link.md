@@ -3,8 +3,8 @@
 - **Name:** pc-link.md
 - **Description:** what a PC sends to a program on the Saturn that runs Janus's server, what the server answers, and
   what each does when something is lost (#1076, #28).
-- **Version:** 0.5.0
-- **Created:** 27-12-2026. **Modified:** 28-12-2026
+- **Version:** 0.6.0
+- **Created:** 27-12-2026. **Modified:** 29-12-2026
 - **Author:** Sebastian Toyos
 
 The server is Janus's `pc_link.h`; a program links it and calls it from its loop. The PC's side is anything that speaks
@@ -42,32 +42,41 @@ port at any of the table's rates: `pc_link_rate_get()` says which one the consol
 (`SSUSB_SERIAL_SPEED=52488`). In PAL and in each width the clock is another: a program that changes the resolution
 closes the server before and opens it again after.
 
-What the program's side keeps up with, on the native emulator (saturn-chevoz 1f2684f5, `sdk/tests/pc_link_disc.py
---rates`: 16 KB up and 16 KB down, once at each rate; `ok` is both right):
+What the program's side keeps up with, on the native emulator (saturn-chevoz f3ef7547, `sdk/tests/pc_link_disc.py
+--rates`: 16 KB up and 16 KB down; `ok` is both right):
 
-| How it receives | N + 1 = 3, 4 and 8 | 2 (104,976 or 111,860) | 1 (209,953 or 223,721) |
-|---|---|---|---|
-| by interrupt, in a program that draws nothing | ok | ok | characters lost |
-| by interrupt, in `samples/pc_link`, which writes its screen each frame | ok at 52,488, the others not run | characters lost | not run |
-| by polling (`PC_LINK_RECEIVE_POLL`) | ok | ok | ok |
-| by DMA (`PC_LINK_RECEIVE_DMA`), in a program that draws each frame | ok | ok | ok |
+| How it receives | N + 1 = 4 and 8 | 3 (69,985 or 74,574) | 2 (104,976 or 111,860) | 1 (209,953 or 223,721) |
+|---|---|---|---|---|
+| by interrupt, in a program that draws nothing | ok | ok | not taken | not taken |
+| by polling (`PC_LINK_RECEIVE_POLL`) | ok | ok | ok | ok |
+| by DMA (`PC_LINK_RECEIVE_DMA`), in a program that draws each frame | ok | ok | ok | ok |
 
-A character waits in one register, so the server has one character's time, 10 bits, to read it: 95 us at the second rate
-and 190 us at the fourth. V-blank's handlers run at the highest level, as the server's does, and the sample's take longer
-than 95. **So by interrupt the rate to ask for is the fourth, 52,488 or 55,930**, and less when a program's own handlers
-are longer than 190 us: an overrun is counted (`pc_link_counts_get()`) and said to the PC, and never passes for data. By
-polling the server masks every interrupt from a command's first character to its answer: the program stands still, its
-V blanks too, for as long as the transfer lasts, which is right for a program that only waits for the PC. `//?` The
-console's rates are its own to say: a real access costs what the emulator says only as far as it was measured.
+**By interrupt `pc_link_open()` takes no rate faster than N + 1 = 3** (`PC_LINK_ERROR_RATE`, with a `log_error()`). A
+character waits in one register, so the server has one character's time, 10 bits, to take its interrupt and read it:
+95 us at the second rate and 143 us at the third. V-blank-in's handler runs at level 15, the highest the SCI's can
+have, so it is not preempted, and what is under way when a character comes is what delays it (measured by tracing
+chevoz f3ef7547, 29-12-2026, with `tests/pc_link_guest` with and without bytes added to its code, before and after
+#1081):
+
+- **V-blank-in's handler**: up to 2,550 to 2,900 cycles in that program, which draws nothing, and 3,465 to 3,502 in
+  `samples/pc_link`; a character at 104,976 is 2,560. Where the code falls changes it, so one binary lost every upload
+  and another none. Every late character came while it ran.
+- **The receive handler** itself: 68 to 192 cycles (median) from its acceptance to the read of RDR, 375 at most, with
+  no fetch miss to speak of in the program that draws nothing and 0.6 a character in the sample.
+- **The program's loop**, which here masks no stretch of its own, and V-blank-out's handler and the others, which are
+  at lower levels, delayed none.
+
+So 104,976 is not offered by interrupt, and no layout of a program's code makes it safe. At the third rate V-blank-in's
+3,502 cycles leave less than 340 of margin, and a program's own V-blank-in handlers, or an interrupt mask held for longer
+than a character, lose characters there: then ask for the fourth, 52,488 or 55,930. By polling the server masks every
+interrupt from a command's first character to its answer: the program stands still, its V blanks too, for as long as the
+transfer lasts, which is right for a program that only waits for the PC. `//?` The console's rates are its own to say: a
+real access costs what the emulator says only as far as it was measured.
 
 Even at 52,488 a program can lose one: `tests/pc_link_guest` with a `log_error()` and a `printf()` each frame and its slave
 writing to work RAM without a pause loses a character about once in 40 KB, with V-blank-in's handler out of the cache, and
 none in 320 KB without the two lines. So what the PC sends is sent again when the status is 1 or 2, as `janus reload` does,
 up to four times, and a command that has no status (01H, 40H, 41H, 43H) is asked for again when no answer comes.
-
-`//?` By interrupt at 104,976 even a program that draws nothing has next to no margin: with the same code, a few hundred
-bytes more or less before it in the program (chevoz f3ef7547, 29-12-2026) is the difference between no upload of 16 KB
-lost and all of them. None was lost at 52,488.
 
 **By DMA** (`PC_LINK_RECEIVE_DMA`, with `pc_link_config_t`'s `ring`) the SCI's receive request goes to the master's DMAC
 (SH7604 hardware manual, 9.3.2 and table 9.6, pp. 247-249) and no interrupt of the SCI is accepted, so no handler and no
