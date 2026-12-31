@@ -7,9 +7,10 @@ Description:  The crash screen's test (#25, #368, #411): builds sdk/tests/crash 
               function and source line of the failure and of each caller, and send the same text through the SCI. A
               failure of the slave must be shown whatever the master is doing, and a job that only takes long isn't
               one.
-Version:      0.3.1
+Version:      0.3.2
 Created:      30-11-2026
-Modified:     28-12-2026 (0.3.1: the MCP server is given its folder, cheviman/saturn-chevoz#357),
+Modified:     31-12-2026 (0.3.2: an assert's file from sdk/, #1228),
+              28-12-2026 (0.3.1: the MCP server is given its folder, cheviman/saturn-chevoz#357),
               21-12-2026 (0.3.0: the places by the access's half of its fetch longword, #679),
               16-12-2026 (0.2.6: frames counted from power on with the console drive's boot, #832),
               14-12-2026 (0.2.5: crash_slave_hold, #778)
@@ -148,10 +149,10 @@ def job_frame():
 
 
 def assert_title(source, case, expression):
-	"""What assert.c writes: the file as the build gives it, which is its whole path for a program's."""
+	"""What assert.c writes: the file as the build gives it, from sdk/ for a program of the repository (#1228)."""
 	function, _, line = marks(source, [case])[0]
 	return 'Assertion "%s" failed: file "%s", line %d, function: %s' \
-		% (expression, (PROJECT / source).as_posix(), line, function)
+		% (expression, (PROJECT / source).relative_to(HERE.parent).as_posix(), line, function)
 
 
 def exception(name):
