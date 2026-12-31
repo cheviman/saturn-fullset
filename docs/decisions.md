@@ -18796,6 +18796,29 @@ b5ec28f54 against 88c984285, both on saturn-chevoz f3ef7547, on Windows, with th
 - **Failing as before**: `notify_lost.py` and `smpc_race.py`'s slave case (cheviman/saturn-chevoz#388), `bus_timing.py`
   (cheviman/saturn-chevoz#349), 7 of `sgl_math.py`'s 30 rows, and `mic3d_dual`'s hashes of the console (#1174).
 
+### The heavy test of round n38 (31-12-2026)
+
+25957784f against 8c23873ca, both on saturn-chevoz 4f73fc5a, on Windows, with the builds and the checks on Linux and macOS.
+The programs are the same byte for byte on the three systems.
+
+- **1,122 programs in both, 1,200 frames each**: 884 the same, 11 the same pictures at other frames, 227 with other pictures.
+  A picture of each of the 227 was looked at. They are the registers of an assert's screen and its file's name (#1228), times a
+  program prints, controls whose fault depends on when the drawing is cut, and libmic3d's textured and shaded faces cut by a
+  plane, straight now where they were slanted (#1227, #1230). One was a fault, the next point. 32 are new.
+- **A change asked for as the display starts came at once** (#1263): `mic3d_many_pieces` showed 4 frames with their first
+  192 rows black. The fault is older than the round, which moved the end of a list into the first 180 cycles or so of line 0,
+  where FBCR is still taken for the blank that has ended (#297). A look at TVSTAT's VBLANK isn't enough before a write of
+  FCM|FCT: the line has to be past the change's (`VDP1_CHANGE_DONE_LINE`). With it, the 67 checks of the
+  synchronisation pass and no program shows the picture half erased: of the 1,154, 917 run the same as before the fix,
+  9 at other frames, and the 228 others were looked at again (assert screens, printed times, frames cut by time).
+- **Left for its own issue** (#1264): `mic3d_textures`'s first picture lacks a texture in this build and is whole in the other. The
+  lists are the same: the drawing starts before the VBLANK-IN that sends the textures when the frame ends early in the field.
+  The order is older than the round.
+- **Mended in the checks**: `perf_meter.py` allowed a change of part less than it costs (#1261); `disc_maker_add` took
+  MinGW's SDL with MSVC, so `player_disc.py` didn't build (#1262); `crash.py` looked for an assert's file by its old name (#1228).
+- **Failing as before**: `notify_lost.py` (cheviman/saturn-chevoz#388), `bus_timing.py` (cheviman/saturn-chevoz#349), 6 of
+  `sgl_math.py`'s 30 rows (#1254), and `mic3d_dual`'s hashes of the console (#1256). `docs/build.py` has no Doxygen on the Mac.
+
 ### A character drawn for a model's face, --bake (#699, 29-12-2026)
 
 - **Off by default** (Sebas): `satasset mesh --bake`, `BAKE` in `saturn_add_asset`. A textured face whose texture coordinates
