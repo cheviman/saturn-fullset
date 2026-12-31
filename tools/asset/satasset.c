@@ -12,8 +12,9 @@
  *                  any audio file into a QOA
  *                  file, in qoa.c (#50). A Tiled map, an LDtk level or an Aseprite sprite is a picture to every
  *                  picture format, and has its objects, its collision and its tags besides (editor.h, #691).
- *    Version:      0.12.0
+ *    Version:      0.13.0
  *    Created:      18-11-2026
+ *    Modified:     31-12-2026 (0.13.0: pcmfile, a file of samples a stream plays, pcm_stream.c, #1265);
  *    Modified:     27-12-2026 (#1077: --map, several pictures into one tile set);
  *    Modified:     27-12-2026 (#28: --reload, and the layout in the headers of --disc and --reload);
  *                  24-12-2026 (#691: Tiled, LDtk and Aseprite files; --plane; an error names its tile or frame);
@@ -87,6 +88,7 @@
 #include "bones_mesh.h"
 #include "model.h"
 #include "pcm.h"
+#include "pcm_stream.h"
 #include "qoa.h"
 #include "rate.h"
 #include "chars.h"
@@ -266,6 +268,7 @@ die_usage(void)
 	fprintf(stderr, "       satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>... [--cache <glyphs>]\n");
 	fprintf(stderr, "       satasset characters <output.txt> <language.po>... [--with <chars.txt>]\n");
 	fprintf(stderr, "       satasset pcm <input> <output.c> <output.h> <symbol> " RATE_USAGE " [--loop <first>] [--channels 1]\n");
+	fprintf(stderr, "       satasset pcmfile <input> <output> <output.h> <symbol> [--bits 8|16] [--rate <hz>] [--channels 1|2]\n");
 	fprintf(stderr, "       satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> [--driver <driver.bin>] " RATE_USAGE "\n");
 	fprintf(stderr, "       satasset song <input.mod|xm|s3m|it> <output.c> <output.h> <symbol> [--voices <1-32>] [--driver <driver.bin>] " RATE_USAGE "\n");
 	exit(2);
@@ -1655,7 +1658,8 @@ convert(int argc, char **argv)
 	const char *fmt = argv[1];
 	// The strings and the editors' objects, grid and animation are tables with pointers, few bytes, and a QOA is already
 	// a file (saturn_qoa_file).
-	if (disc_asked && (strcmp(fmt, PO_FORMAT) == 0 || strcmp(fmt, QOA_FORMAT) == 0 || strcmp(fmt, EDITOR_OBJECTS) == 0
+	if (disc_asked && (strcmp(fmt, PO_FORMAT) == 0 || strcmp(fmt, QOA_FORMAT) == 0 ||
+			strcmp(fmt, PCM_STREAM_FORMAT) == 0 || strcmp(fmt, EDITOR_OBJECTS) == 0
 			|| strcmp(fmt, EDITOR_GRID) == 0 || strcmp(fmt, EDITOR_ANIMATION) == 0)) {
 		fprintf(stderr, "satasset: --disc doesn't take %s\n", fmt);
 		exit(2);
@@ -1700,6 +1704,9 @@ convert(int argc, char **argv)
 	}
 	if (strcmp(fmt, QOA_FORMAT) == 0) {
 		return qoa_main(argc, argv);
+	}
+	if (strcmp(fmt, PCM_STREAM_FORMAT) == 0) {
+		return pcm_stream_main(argc, argv);
 	}
 
 	// A song is a .mid and its .sf2: song.c reads both and the driver's image, and writes the song image (#107).

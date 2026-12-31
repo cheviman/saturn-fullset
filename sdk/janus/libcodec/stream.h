@@ -3,9 +3,11 @@
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. Two at a time, such as music and a voice
  *                  (#487). The file system's reads go on working.
- *    Version:      0.10.0
+ *    Version:      0.11.0
  *    Created:      30-11-2026
- *    Modified:     29-12-2026 (0.10.0: a sound given a buffer of the program's reads ahead into it by cd-block/read.h,
+ *    Modified:     31-12-2026 (0.11.0: a stream of 8- or 16-bit samples with nothing to decode, codec_stream_config_t's
+ *                  pcm, #1265);
+ *                  29-12-2026 (0.10.0: a sound given a buffer of the program's reads ahead into it by cd-block/read.h,
  *                  and the program's background reads go on while it plays, codec_stream_config_t's shared, #1224);
  *                  28-12-2026 (0.9.0: how much one update may do, codec_stream_config_t's update_sectors and one_share,
  *                  #1122);
@@ -150,6 +152,32 @@ extern "C" {
 //    back end in the background, so a play with no buffer right after may answer CODEC_STREAM_ERROR_BUSY for a moment.
 //  - CD audio (CD-DA) from the disc is not this: while it plays, nothing else can be read from the disc.
 //
+// Samples with nothing to decode (#1265), for a program whose SH-2s have no time left. The file is of samples, 8 or 16
+// bits, as satasset writes it (saturn_pcm_file() in CMake, or satasset pcmfile), and config's pcm names which:
+// &codec_stream_pcm8 or &codec_stream_pcm16. A program that names neither carries none of it. Everything else is the
+// same: the opening, loops to the sample, start, codec_stream_change() (to a file of the same width), pauses, two sounds,
+// one of each kind if wanted, the program's other reads and config's shared. What differs:
+//  - The feed's sound RAM: 8-bit samples take half, 64 KB for 8 blocks of stereo (PCM8B). They have no decoding and no
+//    detail under 1/256 of the peak, so satasset raises each sound to full scale and says in file.level the slots' TL
+//    that takes it back: the program adds it to play's level (codec_stream_file_t's level, and after a change
+//    scsp_sound_level_set(), since codec_stream_change() takes no level).
+//  - The disc and the drive. 32 kHz stereo is 62.5 KB a second in 8 bits (31 sectors) and 125 in 16; QOA is 26. 32,728
+//    Hz of 44.1 kHz stereo likewise. A 2x drive reads 150 sectors a second.
+//  - The read ahead follows the sound's rate: 4 s of it in the CD block, 64 sectors at least and 84 at most, and the drive
+//    is asked again at half. In seconds: 8-bit stereo at 32 kHz, 84 and 42 sectors, 2.7 s and 1.3 s; 8-bit mono at
+//    32 kHz, 64 and 32, 4.1 s and 2 s; 16-bit stereo at 44.1 kHz, 84 and 42, 1 s and 0.5 s. In seeks: with other
+//    reads going on the drive goes to the sound once in the time half of that plays, and back: every 1.3 s for 8-bit
+//    stereo at 32 kHz, where QOA's goes every 2.5 s. A program that loads much while such a sound plays gives it a
+//    buffer (config's shared), of up to 256 sectors, 8 s of it.
+//  - A call of codec_stream_update() takes twice the sectors that play between two calls (config's update_sectors 0), 8
+//    at most, and writes the samples it has to sound RAM, by the CPU for 8 bits and by config's dma for 16.
+//  - The CPUs. Measured on the native, one sound of 32 kHz stereo and a program that calls every field: 1.6 million of
+//    the master's cycles a second in 8 bits (6% of it) and 3.0 million in 16 (11%), by the CPU (config's dma takes the
+//    copy of 16-bit samples), and nothing of the slave's. The same sound in QOA takes 1.9 million of the master's and 4.2
+//    of the slave's when the slave decodes, and 6.2 of the master's when it does. The longest call: 5.4 ms, 8.7, 4.1 and
+//    8.9.
+//  //? A real drive wasn't measured with these reads and seeks: it is on #439's list.
+//
 // Cost at 26.8 MHz, measured on the native (docs/decisions.md, #17, #487). One sound of 44.1 kHz stereo: 30% of the
 // master when it decodes. When the slave does (config's workers), 10% of the master: 6% to copy the samples to sound
 // RAM, and 4% to ask the CD block and take its sectors; and 21% of the slave, as QOA takes (#50). Half the rate or one
@@ -209,13 +237,20 @@ extern "C" {
 #define CODEC_STREAM_ERROR_NOT_FOUND	(-2)
 /// @brief The CD block could not read the file.
 #define CODEC_STREAM_ERROR_READ		(-3)
-/// @brief It isn't a QOA file this plays: 1 or 2 channels, from 173 to 44,100 Hz, every frame but the last whole.
+/// @brief It isn't a file this plays: a QOA file with every frame but the last whole, or a file of samples (pcm), of 1 or
+/// 2 channels from 173 to 44,100 Hz.
 #define CODEC_STREAM_ERROR_FORMAT	(-4)
 /// @brief The sound driver isn't loaded (scsp_sound_init()), or there is no sound RAM for the feed.
 #define CODEC_STREAM_ERROR_SOUND	(-5)
 /// @brief A background read is queued (cd-block/read.h, #682) and the sound has no buffer to share the drive with it
 /// (codec_stream_config_t's shared); or a video plays; or the other sound reads the other way.
 #define CODEC_STREAM_ERROR_BUSY		(-6)
+
+/// @brief A width of samples with nothing to decode: what codec_stream_config_t's pcm is (#1265).
+typedef struct codec_stream_pcm codec_stream_pcm_t;
+/// @brief Files of 8-bit samples, and 16-bit ones.
+extern const codec_stream_pcm_t codec_stream_pcm8;
+extern const codec_stream_pcm_t codec_stream_pcm16; ///< 16-bit samples.
 
 /// @brief How every sound plays.
 typedef struct codec_stream_config {
@@ -254,6 +289,10 @@ typedef struct codec_stream_config {
 	/// The sectors left ahead in the buffer when the sound asks for more, or 0 for 2 s of the sound, half the buffer at
 	/// most. It is kept to what a frame needs at least, and below the buffer's sectors.
 	uint16_t shared_mark;
+	/// NULL, the default: the sound is QOA. &codec_stream_pcm8 or &codec_stream_pcm16: it is a file of samples of that
+	/// width, with nothing to decode (#1265, see the top of this file). Its update_sectors, at 0, goes by the sound's
+	/// rate, and workers and one_share change nothing.
+	const codec_stream_pcm_t *pcm;
 } codec_stream_config_t;
 
 /* What a sound's buffers are (#1026): libcodec's own, weak, take any configuration, and CODEC_STREAM_BUFFERS() gives a
@@ -330,8 +369,13 @@ extern const struct __codec_stream_buffers __codec_stream_buffers_1;
 typedef struct codec_stream_file {
 	/** The file access descriptor for the sound's file on the disc, as codec_stream_file_open found it. */
 	fad_t fad;
-	/** The QOA format information of the sound, as codec_stream_file_open read it. */
+	/** The sound's samples, rate and channels, as codec_stream_file_open read them. */
 	codec_qoa_info_t info;
+	/// A sample's bits in a file of samples, 8 or 16 (#1265); 0 for QOA.
+	uint8_t bits;
+	/// The slots' TL that takes a file of samples back to its source's level, to add to codec_stream_play_t's level;
+	/// 0 for QOA.
+	uint8_t level;
 } codec_stream_file_t;
 
 /// @brief How a sound plays.
@@ -492,6 +536,8 @@ int32_t codec_stream_init(const codec_stream_config_t *config);
 
 /// @brief Finds a sound on the disc and reads its first sector, for codec_stream_play. A game opens all its sounds
 /// as it loads: this waits for the drive, with a seek or more for each folder of the path. cd_block_init() first.
+///
+/// A file of samples (#1265) is known in a program whose config names one of the pcm, and is _FORMAT in the others.
 ///
 /// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_NOT_FOUND, _READ or _FORMAT.
 ///

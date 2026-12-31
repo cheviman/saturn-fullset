@@ -1,9 +1,10 @@
 /**
  *    Name:         qoa_pool.c
  *    Description:  Sound effects kept in memory as QOA, decoded into a pool of sound RAM as they play: see qoa_pool.h.
- *    Version:      0.5.2
+ *    Version:      0.5.3
  *    Created:      27-12-2026
- *    Modified:     29-12-2026 (0.5.2: codec_qoa_pool_replace() waits for a job while the release runs, #1212);
+ *    Modified:     31-12-2026 (0.5.3: the copy of bytes to sound RAM is scsp_feed.c's, #1265);
+ *                  29-12-2026 (0.5.2: codec_qoa_pool_replace() waits for a job while the release runs, #1212);
  *                  29-12-2026 (0.5.1: a sound of two channels that loses a slot gives up the other, #1194);
  *                  29-12-2026 (0.5.0: a play that takes the place of a slot's sound, #1175);
  *                  29-12-2026 (0.4.0: sounds kept as samples, #1169);
@@ -34,6 +35,8 @@
 extern uint32_t __scsp_sound_take(uint32_t bytes);
 extern uint32_t __scsp_sound_starts(void);
 extern uint16_t __scsp_sound_takes(uint8_t slot);
+// count 8-bit samples into sound RAM from a byte address (scsp_feed.c, which writes a feed's with it, #1265).
+extern void __scsp_sound_copy8(uint32_t address, const uint8_t *samples, uint32_t count);
 
 // A slot at OCT 0 and FNS 0 plays 44,100 samples a second, and FNS is over 1024 (ST-077-R2 p. 73).
 #define SCSP_RATE		44100
@@ -137,55 +140,6 @@ _narrow(int16_t *samples, uint32_t count)
 }
 
 // ---------- Sound RAM ----------
-
-// The SH-2 writes sound RAM by words and longwords only, never by bytes (ST-077-R2 3.1, caution (1), p. 19): a piece of
-// 8-bit samples that begins or ends inside a word writes it whole.
-
-// count bytes from a byte address. What is before the first in its word stays, read from sound RAM; what is after the
-// last isn't written yet, and becomes silence.
-static __noinline void
-_copy8(uint32_t address, const uint8_t *samples, uint32_t count)
-{
-	if ((address & 1) != 0 && count != 0) {
-		volatile uint16_t * const word = (volatile uint16_t *)SOUND_RAM(address - 1);
-
-		*word = (uint16_t)((*word & 0xFF00) | *samples++);
-		address++;
-		count--;
-	}
-	if ((address & 2) != 0 && count >= 2) {
-		*(volatile uint16_t *)SOUND_RAM(address) = (uint16_t)((samples[0] << 8) | samples[1]);
-		samples += 2;
-		address += 2;
-		count -= 2;
-	}
-
-	volatile uint32_t *to = (volatile uint32_t *)SOUND_RAM(address);
-
-	if (((uintptr_t)samples & 3) == 0) {
-		const uint32_t *from = (const uint32_t *)(const void *)samples;
-
-		for (uint32_t n = count / 4; n != 0; n--) {
-			*to++ = *from++;
-		}
-		samples = (const uint8_t *)from;
-	} else {
-		for (uint32_t n = count / 4; n != 0; n--, samples += 4) {
-			*to++ = ((uint32_t)samples[0] << 24) | ((uint32_t)samples[1] << 16) | ((uint32_t)samples[2] << 8) |
-			    samples[3];
-		}
-	}
-
-	volatile uint16_t *word = (volatile uint16_t *)to;
-
-	if ((count & 2) != 0) {
-		*word++ = (uint16_t)((samples[0] << 8) | samples[1]);
-		samples += 2;
-	}
-	if ((count & 1) != 0) {
-		*word = (uint16_t)(samples[0] << 8);
-	}
-}
 
 // count bytes of silence from a byte address: what is before them in the first word stays, and past them nothing is
 // written yet.
@@ -487,7 +441,7 @@ _write(uint32_t base, codec_qoa_pool_sound_t *sound, const int16_t *samples, uin
 	}
 	if (sound->pcm8b) {
 		for (uint32_t c = 0; c < sound->channels; c++) {
-			_copy8(_address(base, sound, c, sound->written), (const uint8_t *)&samples[c * apart] + dropped, count);
+			__scsp_sound_copy8(_address(base, sound, c, sound->written), (const uint8_t *)&samples[c * apart] + dropped, count);
 		}
 	} else {
 		for (uint32_t c = 0; c < sound->channels; c++) {
@@ -1029,7 +983,7 @@ _samples_chunk(uint32_t base, codec_qoa_pool_sound_t *sound, uint32_t samples, u
 		const uint32_t address = _address(base, sound, c, sound->written);
 
 		if (sound->pcm8b) {
-			_copy8(address, (const uint8_t *)data + at, count);
+			__scsp_sound_copy8(address, (const uint8_t *)data + at, count);
 		} else {
 			_copy(address, (const int16_t *)data + at, count);
 		}

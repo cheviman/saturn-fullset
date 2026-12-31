@@ -4,9 +4,11 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.12.0
+Version:      0.12.1
 Created:      30-11-2026
-Modified:     29-12-2026 (0.12.0: --shared and --control priority, the drive shared with background reads, #1224);
+Modified:     31-12-2026 (0.12.1: the driver's clearing store that --control noclear takes out, indented as it is
+              since feeds of 8-bit samples, #1265);
+              29-12-2026 (0.12.0: --shared and --control priority, the drive shared with background reads, #1224);
               28-12-2026 (0.11.0: --paced and --control paced, how much one update does, #1122);
               27-12-2026 (0.10.1: --drive saroo, where the program starts some 150 frames sooner and the sound was
               looked for too late, cheviman/saturn-chevoz#333);
@@ -266,8 +268,8 @@ TAIL = 2048
 BIOS_END = 640 * 735
 
 # What --control noclear takes out of the driver: the store that clears, so the blocks are still counted.
-CLEAR = "\tfor (uint16_t i = count / 2; i != 0; i--)\n\t\t*d++ = 0;\n\tf->clear_done += count;\n"
-CLEAR_LEFT_OUT = "\t(void)d;\n\tf->clear_done += count;\n"
+CLEAR = "\t\tfor (uint16_t i = count / 2; i != 0; i--)\n\t\t\t*d++ = 0;\n\t}\n\tf->clear_done += count;\n"
+CLEAR_LEFT_OUT = "\t\t(void)d;\n\t}\n\tf->clear_done += count;\n"
 
 
 class Lcg:

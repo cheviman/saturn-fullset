@@ -3,9 +3,10 @@
  *    Description:  The mailbox between the SH-2's sound API (scsp_sound_*, scsp.h) and Janus's 68000 sound
  *                  driver (sdk/sound): where it is in sound RAM, its words, and the commands it carries.
  *                  Read by both compilers, so it holds only numbers: no types, no libc.
- *    Version:      0.9.0
+ *    Version:      0.10.0
  *    Created:      23-11-2026
- *    Modified:     30-12-2026 (0.9.0: a feed's blocks shorter than CA's, #1221); 26-12-2026 (0.8.0: HOLD, HOLD_STREAM and START, #1064); 25-12-2026 (0.7.0: SEND, #1019); 24-12-2026 (0.6.0: CHANGE, #999); 02-12-2026
+ *    Modified:     31-12-2026 (0.10.0: FEED_OPEN's PCM8B, feeds of 8-bit samples, #1265);
+ *                  30-12-2026 (0.9.0: a feed's blocks shorter than CA's, #1221); 26-12-2026 (0.8.0: HOLD, HOLD_STREAM and START, #1064); 25-12-2026 (0.7.0: SEND, #1019); 24-12-2026 (0.6.0: CHANGE, #999); 02-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Every offset is in bytes and every field is a 16-bit word (a long where it says so), big endian as both
@@ -79,7 +80,7 @@
 /// @brief Byte offset of the slot number word in a command entry (0 to 31).
 #define SCSP_SOUND_E_SLOT		0x02	/* 0 to 31 */
 /// @brief Byte offset of the flags word in a command entry (SCSP_SOUND_F_* for PLAY).
-#define SCSP_SOUND_E_FLAGS		0x04	/* PLAY: SCSP_SOUND_F_* */
+#define SCSP_SOUND_E_FLAGS		0x04	/* PLAY: SCSP_SOUND_F_*; FEED_OPEN: PCM8B alone (#1265) */
 /// @brief Byte offset of the sample address high word (bits 19-16) in a command entry.
 #define SCSP_SOUND_E_SA_HI		0x06	/* PLAY, STREAM: the sample's byte address in sound RAM, bits 19-16 */
 /// @brief Byte offset of the sample address low word (bits 15-0) in a command entry.
@@ -268,6 +269,11 @@
 /// @param blocks The number of ring blocks.
 #define SCSP_SOUND_FEED_PART_SIZE(blocks) \
 	(SCSP_SOUND_FEED_RING + SCSP_SOUND_FEED_LEA(blocks) * 2 + 4)	/* the last sample's word, and one unused */
+/// @brief Sound RAM bytes a part of a feed of 8-bit samples occupies (FEED_OPEN's PCM8B flag, #1265): the ring and its
+/// one sample more are bytes.
+/// @param blocks The number of ring blocks.
+#define SCSP_SOUND_FEED_PCM8_PART_SIZE(blocks) \
+	(SCSP_SOUND_FEED_RING + SCSP_SOUND_FEED_LEA(blocks) + 4)	/* the last sample's byte, and three unused */
 
 /* The slots whose EFSDL and EFPAN carry the SCSP's external digital input, the CD's audio: EXTS0 and EXTS1
  * (ST-077-R2 p. 80, p. 87: "EFSDL" and "EFPAN" set each EFREG and each EXTS). Table 4.31, which gives the
