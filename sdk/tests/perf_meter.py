@@ -5,9 +5,10 @@ Description:  The performance meter's test (issue #29): builds sdk/tests/perf_me
               emulator and compares what the meter says with what the emulator measured, and checks that showing
               and hiding it leaves the program's planes, sprites and colours as they were. The discs run in
               threads, each in its own folder with its own report, and print in their order (#612).
-Version:      0.7.2
+Version:      0.7.3
 Created:      30-11-2026
-Modified:     26-12-2026 (0.7.2: the walks control without Janus's own heap, which #1025 took out),
+Modified:     31-12-2026 (0.7.3: a change of part's tolerance is what the change costs, measured, #1261),
+              26-12-2026 (0.7.2: the walks control without Janus's own heap, which #1025 took out),
               26-12-2026 (0.7.1: the sprite draw end's latency from its own handler, #1069),
               26-12-2026 (0.7.0: the VDP1's time with the change held for the commit, #1068),
               24-12-2026 (0.6.0: the walks of the heaps one page makes, #605),
@@ -39,8 +40,10 @@ THE REFERENCE is the emulator's own cycles, never the FRT, which is what the met
 THE TOLERANCES, set from the FRT and the cost of reading it before any result was looked at. An interval's two ends
 are each a tick (8 cycles) wide. The meter reads its count once for each change of part, between its own lines and
 the program's marks. Each change can move that edge by the read and as much again. The read (C) is measured in the
-same run, from its own pair of marks. So:
-- a part: 16 cycles + 2C for each change: those of the frame's marks and UNMARKED_CHANGES more, which have none:
+same run, from its own pair of marks. So is a change of part (D, half of perf_meter_wait_begin and _end): it can't
+move its edge by more than all it does. It was taken as 2C until #1261, 98 cycles where it costs 114, and the waits with
+most changes were a few cycles inside it or out of it as the read took 50 or 49. So:
+- a part: 16 cycles + D for each change: those of the frame's marks and UNMARKED_CHANGES more, which have none:
   two each in vdp1_sync_render's wait, the sprite draw end handler and the copy of the text;
 - an interrupt with no mark (the list's DMA end, the sprite draw end) taken within 2C of a wait's mark, at its edge:
   the meter may have it on one side and the reference on the other. What it took, measured by the frame's own events
@@ -658,6 +661,12 @@ def check_counter(report, reference, frames):
 		f"counter: {short} of {long} frames over 65536 ticks are short by whole wraps of FRC")
 
 
+def part_tolerance(names, reference, frame):
+	"""What a part of the frame may be off by: its two edges, and for each change of part what one costs."""
+	change = -(-reference.costs[names["TEST_COST_WAIT_PAIR"]] // 2)
+	return EDGES + (reference.frames[frame]["marks"] + UNMARKED_CHANGES) * change
+
+
 def check_parts(report, names, steps, reference, frames, read):
 	"""Every compared frame's total and parts, a line a step with its worst error."""
 	at = 0
@@ -669,8 +678,7 @@ def check_parts(report, names, steps, reference, frames, read):
 			ref = reference.frames[f]
 			for part in TIMES[:5]:
 				time = frames[f][part]
-				changes = 2 if part == "total" else ref["marks"] + UNMARKED_CHANGES
-				tolerance = EDGES + changes * READS_A_CHANGE * read
+				tolerance = EDGES + 2 * READS_A_CHANGE * read if part == "total" else part_tolerance(names, reference, f)
 				if part in ("work", "wait"):
 					tolerance += ref["edge"]
 				error = cycles(time) - ref[part]
@@ -817,7 +825,7 @@ def check_load(report, names, steps, reference, frames, read, slave):
 	for a, b in (("light", "heavier"), ("heavier", "late_list"), ("job", "long_frame")):
 		# A step's middle frame, so that one read 256 ticks low doesn't count (#313).
 		pair = (compared[a], compared[b])
-		tolerance = EDGES + (reference.frames[pair[1][0]]["marks"] + UNMARKED_CHANGES) * READS_A_CHANGE * read
+		tolerance = part_tolerance(names, reference, pair[1][0])
 		one("the master's work", a, b, [statistics.median_low(reference.frames[i]["work"] for i in fs) for fs in pair],
 			[statistics.median_low(cycles(frames[i]["work"]) for i in fs) for fs in pair], tolerance)
 	for a, b in (("light_marked", "heavier"), ("job", "longer_job")):
