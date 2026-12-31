@@ -85,6 +85,41 @@ after the blank: a read that is sometimes before it and sometimes after sees the
 `SMPC_PERIPHERAL_NO_MULTITAP();` is written once, at file scope, by a program with no multitap. The driver then takes
 0.55 KB of high work RAM instead of 11 KB, and a port with a multitap reads as empty.
 
+## Typing with a keyboard
+
+A SATURN keyboard reports a key's number, not its character. `input_text_update` gives the character, following both
+Shift keys and Caps Lock. Its state is the program's. Call it once for each new reading, when `input_update` returned
+true:
+
+```c
+static char name[9];
+static uint32_t length;
+static input_text_t text;
+
+void
+name_read(void)
+{
+	if (!input_update()) {
+		return; // the same report as before: its key is already typed
+	}
+
+	const char character = input_text_update(&text, input_find(1, 0));
+
+	if ((character >= ' ') && (length < (sizeof(name) - 1))) {
+		name[length++] = character;
+	} else if ((character == '\b') && (length > 0)) {
+		name[--length] = '\0';
+	}
+}
+```
+
+Enter is `'\r'`, Backspace `'\b'` and Escape `0x1B`; a key with no character gives 0. A frame that lasts several fields
+loses reports, a Shift's among them: read in `smpc_peripheral_intback_t`'s `complete` handler then. The keyboard is a
+pad too (Z, X, C, A, S, D, Q, E, Escape and the arrows), so don't act on its `pressed` while the player writes.
+
+The layout is the American one. What a Japanese keyboard prints on each key isn't known from any source read, and has no
+layout here.
+
 ## Memory by zone
 
 The console has two work RAMs of 1 MB. Ask each for memory by its own call, and place nothing by address: the program,

@@ -80,7 +80,8 @@ LIB_SRCS+= \
 	kernel/watch/watch.c
 
 LIB_SRCS+= \
-	kernel/input/input.c
+	kernel/input/input.c \
+	kernel/input/input_text.c
 
 LIB_SRCS+= \
 	kernel/link/pc_link.c \

@@ -1,9 +1,10 @@
 # Name:         make_expected.py
 # Description:  Writes the input sample's frame checks: for each case, the input the emulator injects
 #               (input-<case>.json) and the cells the sample must draw (expected-<case>.json).
-# Version:      0.2.1
+# Version:      0.3.0
 # Created:      18-11-2026
-# Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+# Modified:     31-12-2026 (0.3.0: the typed character, and the case typing, #1260),
+#               16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
 #               25-11-2026
 # Author:       Sebastian Toyos
 
@@ -13,6 +14,8 @@ import os
 # The input goes in after the BIOS has booted the program, so it boots with nothing pressed.
 FRAMES = 1080
 INPUT_FRAME = 780
+# A case whose reports must be read one by one (typing) sends them once the program runs: it starts near frame 855.
+TYPING_FRAME = 900
 
 # Layout constants, the same as main.c.
 CELL_SIZE = 4
@@ -96,6 +99,7 @@ FIELDS = [
 	("gun_latched", 3, 0, 1),
 	("gun_h", 3, 2, 10),
 	("gun_v", 3, 13, 10),
+	("text", 3, 24, 8),
 ]
 
 # 5-bit RGB, what framecheck.py compares.
@@ -124,6 +128,7 @@ NEUTRAL = {
 	"gun_latched": 0,
 	"gun_h": 0,
 	"gun_v": 0,
+	"text": 0,
 }
 
 
@@ -174,7 +179,8 @@ def device_mouse(slot):
 
 
 def device_keyboard(slot):
-	# pad a 0xF7 clears bit 3 (Start), key 0x5A is 'Z', make and caps and scroll are set (table 3.20).
+	# pad a 0xF7 clears bit 3 (Start), key 0x5A is KEY_ENTER, make and caps and scroll are set (table 3.20); Enter
+	# types a carriage return.
 	return {
 		"peripheral" + slot: "keyboard",
 		"pad" + slot + "a": 0xF7,
@@ -183,7 +189,7 @@ def device_keyboard(slot):
 		"key" + slot + "make": True,
 		"key" + slot + "caps": True,
 		"key" + slot + "scroll": True,
-	}, dict(NEUTRAL, kind=KIND_KEYBOARD, id=ID_KEYBOARD, held=INPUT_START, locks=LOCK_CAPS | LOCK_SCROLL, make=1, key=0x5A)
+	}, dict(NEUTRAL, kind=KIND_KEYBOARD, id=ID_KEYBOARD, held=INPUT_START, locks=LOCK_CAPS | LOCK_SCROLL, make=1, key=0x5A, text=0x0D)
 
 
 def device_mission(slot):
@@ -316,13 +322,17 @@ def write_expected(path, regions):
 	print("wrote %s" % path)
 
 
-def write_input(path, set_):
+def write_steps(path, steps):
 	# LF on every platform, as .gitattributes stores text: the files come out the same on Windows, Linux
 	# and macOS.
 	with open(path, "w", newline="\n") as f:
-		json.dump([{"frame": INPUT_FRAME, "set": set_}], f, indent=1)
+		json.dump([{"frame": frame, "set": set_} for frame, set_ in steps], f, indent=1)
 		f.write("\n")
 	print("wrote %s" % path)
+
+
+def write_input(path, set_):
+	write_steps(path, [(INPUT_FRAME, set_)])
 
 
 def port_devices(port, what, set_, devices):
@@ -339,11 +349,12 @@ def port_devices(port, what, set_, devices):
 		for connector in sorted(what["6p"]):
 			dev_set, shown = DEVICES[what["6p"][connector]]("%d_%d" % (port, connector))
 			set_.update(dev_set)
-			devices.append(dict(shown, port=port, connector=connector))
+			# The sample follows one keyboard, the one plugged into port 1 itself: no other shows a character.
+			devices.append(dict(shown, port=port, connector=connector, text=0))
 		return
 	dev_set, shown = DEVICES[what](str(port))
 	set_.update(dev_set)
-	devices.append(dict(shown, port=port, connector=0))
+	devices.append(dict(shown, port=port, connector=0, text=shown["text"] if port == 1 else 0))
 
 
 def build_case(port1, port2):
@@ -383,6 +394,18 @@ def main():
 		write_expected(os.path.join(base, "expected-%s.json" % name), regions)
 		if set_:
 			write_input(os.path.join(base, "input-%s.json" % name), set_)
+
+	# Typing (#1260): the left Shift goes down (key 0x12), then A (0x1C) while it is held, then A's make ends. The panel
+	# must still show the 'A' typed, the last key number, and no make. The lower case 'a' here would mean the Shift was
+	# lost between the two reports.
+	steps = [
+		(TYPING_FRAME, {"peripheral1": "keyboard", "key1": 0x12, "key1make": True}),
+		(TYPING_FRAME + 30, {"key1": 0x1C}),
+		(TYPING_FRAME + 60, {"key1make": False}),
+	]
+	typed = dict(NEUTRAL, kind=KIND_KEYBOARD, id=ID_KEYBOARD, key=0x1C, text=ord("A"), port=1, connector=0)
+	write_expected(os.path.join(base, "expected-typing.json"), make_regions([typed]))
+	write_steps(os.path.join(base, "input-typing.json"), steps)
 
 
 if __name__ == "__main__":

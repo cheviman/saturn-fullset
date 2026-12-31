@@ -8,7 +8,8 @@ talk to the SMPC. The panels are drawn with liblayer2d's bitmap.
 
 Seven panels, one for each device in the order they are found: rows of small squares, white for a bit that is 1 and dark
 blue for a 0, so a panel with no device is all dark blue. They are the port, the kind, the ID, the buttons, the axes and
-the rest of what the device sent, for a program to check rather than for a person to read. While the Stunner's trigger
+the rest of what the device sent, for a program to check rather than for a person to read. The panel of a keyboard on
+port 1 also has the last character it typed, its eight squares on the fourth row. While the Stunner's trigger
 is held the back screen turns white, as the gun needs light to see where it points.
 
 ## Building and running
@@ -38,6 +39,7 @@ To look at it by hand, open the `.cue` in the emulator (`janus run --disc <cue> 
 | `input_update()` | once a frame, before reading any device |
 | `input_count()` | how many devices there are now |
 | `input_get()` | one of them: its kind, `held`, `pressed` and its axes |
+| `input_text_update()` | the character a keyboard typed, after an `input_update()` that returned true |
 | `plane_vram_get()` | where the bitmap is, to draw the squares in it |
 
 Start at `main()`: the loop over `input_count()` is what a game does. `draw_panel()` has each field of a device.
