@@ -1,9 +1,10 @@
 /**
  *    Name:         scroll.c
  *    Description:  SGL's scroll module (#18): the scroll screens' registers, from spec/sgl/scroll.md
- *    Version:      0.15.0
+ *    Version:      0.15.1
  *    Created:      28-11-2026
- *    Modified:     25-12-2026 (0.15.0: slScrMatSet with a coefficient table: the 512 coefficients it writes, or the
+ *    Modified:     31-12-2026 (0.15.1: slScrMatConv's inverse is exact, #1254),
+ *                  25-12-2026 (0.15.0: slScrMatSet with a coefficient table: the 512 coefficients it writes, or the
  *                  place in slMakeKtable's table and the matrix's scale, by gamemath's fix16_screen_plane.h, #947),
  *                  25-12-2026 (0.14.0: slScrAutoDisp puts each screen's reads in the banks its map, page and bit map
  *                  calls gave, by Janus's placement by bank, #1040),
@@ -1365,8 +1366,7 @@ slScrMatSet(void)
 
 /* The current matrix becomes its inverse, as slInversMatrix makes it, and then turns to the plane for slScrMatSet:
  * gamemath's fix16_screen_plane_mirror_z changes the sign of its z column, SGL's third row (scroll.md, #250: 2000
- * matrices; #615). The inverse's arithmetic is slInversMatrix's (math.c), with what that one doesn't reach yet
- * (#256). */
+ * matrices; #615). The inverse is slInversMatrix's (math.c). */
 void
 slScrMatConv(void)
 {

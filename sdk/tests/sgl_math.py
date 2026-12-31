@@ -2,10 +2,12 @@
 Name:         sgl_math.py
 Description:  libsgl's math test (#18) on the native emulator: builds sdk/tests/sgl_math from a reference build
               of the sdk, runs the disc with --sci-out, and compares each case's line with the record
-              spec/sgl/math.md gives for it.
-Version:      0.2.1
+              spec/sgl/math.md gives for it. The disc also runs every record of slInversMatrix, slLookAt and
+              slScrMatConv (spec/sgl/records/, through records.h) and counts the exact ones itself (#1254).
+Version:      0.3.0
 Created:      28-11-2026
-Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+Modified:     31-12-2026 (0.3.0: the records of spec/sgl/records/ on the SH-2, their cycles, #1254)
+              16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
               08-12-2026 (0.1.2: the cost of slRotY, slTranslate and slCalcPoint, #569)
 Author:       Sebastian Toyos
@@ -15,7 +17,8 @@ spec is the reference (the clean room, docs/cleanroom.md).
 
 The program also times passes of slRotY, slTranslate and slCalcPoint (main.c's _cost, #569) and prints the
 matrix and point the last pass left ("costsum"): the cycles are information, not a check, and the sum is what two
-builds of libsgl that give the same products must both print.
+builds of libsgl that give the same products must both print. So are the cycles of slInversMatrix and slLookAt
+("heavy"), a call of each over a slLoadMatrix.
 
     py sdk/tests/sgl_math.py [reference] [--discs DIR] [--keep FOLDER] [emulator options]
 """
@@ -33,11 +36,12 @@ import buildlog
 import buildtree
 import framecheck
 import sci_project
+import sgl_math_records
 from sci_out import parse_sci_out, read_cache
 
 # SDK discs reach their program near frame 855 with the US BIOS and math.md's probe took its dump at 1380;
-# the cases print right after main starts.
-FRAMES = 1680
+# the cases print right after main starts, and the records take some frames more. The run stops at LAST_LINE.
+FRAMES = 2400
 # The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
 # the frame it went out in, FRAMES only the cap (#621).
 LAST_LINE = "done"
@@ -78,6 +82,68 @@ MATRIX_CASES = {
 	"slInversMatrix",
 	"slUnitTranslate",
 }
+
+
+# records.h's sets: (file, main.c's kind).
+RECORD_SETS = (
+	("slInversMatrix", "TEST_RECORD_INVERSE"),
+	("slInversMatrix_general", "TEST_RECORD_INVERSE"),
+	("slLookAt", "TEST_RECORD_LOOKAT_UNIT"),
+	("slLookAt_general", "TEST_RECORD_LOOKAT"),
+	("slScrMatSet", "TEST_RECORD_CONVERT"),
+)
+
+
+def write_records(path):
+	"""Writes records.h; returns {set: how many cases}."""
+	lines = ["/* Written by sgl_math.py from spec/sgl/records/ (#1254). */", ""]
+	counts = {}
+	table = []
+	for name, kind in RECORD_SETS:
+		cases = sgl_math_records.read(name)
+		counts[name] = len(cases)
+		lines.append(f"static const test_record_t _records_{name}[] = {{")
+		for ins, outs in cases:
+			outs = list(outs)
+			if kind == "TEST_RECORD_CONVERT":
+				# read() gives the inverse; slScrMatConv leaves it with the third row's signs changed.
+				outs[6:9] = [-w & 0xFFFFFFFF for w in outs[6:9]]
+			lines.append("\t{ { " + ", ".join(f"0x{v:08X}U" for v in ins) + " }, { "
+				+ ", ".join(f"0x{v:08X}U" for v in outs) + " } },")
+		lines += ["};", ""]
+		table.append(f'\t{{ "{name}", {kind}, _records_{name}, {len(cases)} }},')
+	lines += ["static const test_record_set_t _record_sets[] = {", *table, "};", ""]
+	Path(path).write_text("\n".join(lines), encoding="utf-8", newline="\n")
+	return counts
+
+
+def check_records(text, counts):
+	"""Prints each set's line and its misses and the heavy functions' cycles; returns the sets that failed."""
+	seen = {}
+	heavy = {}
+	for line in text.splitlines():
+		fields = line.split(" ")
+		if fields[0] == "records" and len(fields) == 4:
+			seen[fields[1]] = (int(fields[2]), int(fields[3]))
+		elif fields[0] == "recordmiss":
+			print(f"     {line}")
+		elif fields[0] == "heavy" and len(fields) == 5:
+			heavy[fields[1]] = (int(fields[2]), int(fields[3]), int(fields[4]))
+	failed = []
+	for name, count in counts.items():
+		cases, exact = seen.get(name, (0, 0))
+		good = cases == count and exact == count
+		print(f"{'ok  ' if good else 'DIFF'} records {name}: {exact} of {count} exact")
+		if not good:
+			failed.append(name)
+	for name in ("inverse", "lookat"):
+		if name not in heavy or "load" not in heavy or heavy[name][2] not in FRT_DIVISORS:
+			print(f"FAIL no cycles of {name}")
+			failed.append(f"cycles of {name}")
+			continue
+		loops, ticks, cks = heavy[name]
+		print(f"cost: {name} {(ticks - heavy['load'][1]) * FRT_DIVISORS[cks] / loops:.1f} cycles a call")
+	return failed
 
 
 def expected_records(math_md_path):
@@ -288,7 +354,9 @@ def main():
 
 			cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
 
+			write_records(base / "records.h")
 			configure = [cmake, "-S", str(project), "-B", str(base / "build"),
+				f"-DTEST_RECORDS_DIR={base.as_posix()}",
 				"-G", entries["CMAKE_GENERATOR"],
 				"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 				f"-DSATURN_SDK={sdk.as_posix()}",
@@ -344,6 +412,9 @@ def main():
 		if cost_problem:
 			print(f"FAIL {cost_problem}")
 		failed = 1 if cost_problem else 0
+		counts = {name: len(sgl_math_records.read(name)) for name, _kind in RECORD_SETS}
+		bad_sets = check_records(text, counts)
+		failed += len(bad_sets)
 		for case, verdict, detail in results:
 			if verdict == "ok":
 				print(f"ok   {case}")
@@ -352,7 +423,7 @@ def main():
 				print(f"{verdict} {case}: {detail}")
 
 		if failed:
-			print(f"FAIL {failed} of {len(results)}")
+			print(f"FAIL {failed} of {len(results) + len(counts)}")
 			return 1
 		print("ok")
 		return 0

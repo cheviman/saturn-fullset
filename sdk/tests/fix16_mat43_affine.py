@@ -6,9 +6,10 @@ Description:  gamemath's fix16_mat43_affine.h, the stack's start at a level, uin
               and under each control's, writes them into a header, builds sdk/tests/fix16_mat43_affine from a
               reference build of the sdk with it, runs the disc with --sci-out, and checks what the disc compared:
               gamemath's words those of the rule, and each control missing exactly the cases it was predicted to.
-Version:      0.1.2
+Version:      0.2.0
 Created:      09-12-2026
-Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+Modified:     31-12-2026 (0.2.0: fix16_mat43_elimination_invert and its record of steps, #1254),
+              16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
               10-12-2026 (0.1.1: the quotient's overflow is the division unit's as the console runs it, #519's
               ones'-complement test: two negatives whose quotient is exactly 2^31 don't overflow and wrap; the join of
               round s484c, on the native with #519)
@@ -304,6 +305,69 @@ def model_lookat(m, arg, variant):
 	return translate(mat_mul(m, view), [negate(frm[k]) for k in range(3)]) + [1]
 
 
+def quotient64(n, d, zero="unit"):
+	"""q(n, d), the division unit's quotient of a 64-bit dividend (fix16_mat43_affine.h)."""
+	if d == 0:
+		return 0 if zero == "zero" else MAX if n >= 0 else MIN
+	magnitude = n if n >= 0 else -n - 1
+	if magnitude >= (1 << 31) * abs(d):
+		return MAX if (n >= 0) == (d > 0) else MIN
+	return wrap(trunc_div(n, d))
+
+
+def model_eliminate(m, variant):
+	"""fix16_mat43_elimination_invert over its operand: ([the inverse's words, its return], [the three steps'
+	columns, their components, its return])."""
+	a = transpose_words(m)
+	order = [0, 1, 2]
+	ok = 1
+	columns, axes = [], []
+	zero = "zero" if variant == "zero_quot" else "unit"
+
+	def size(v):
+		return 0 if (v == MIN and variant == "min_small") else abs(v)
+
+	for k in range(3):
+		if variant == "lowest":
+			order[k:] = sorted(order[k:])
+		best = k
+		for i in range(k + 1, 3):
+			greater = size(a[3 * k + order[i]]) > size(a[3 * k + order[best]])
+			equal = size(a[3 * k + order[i]]) == size(a[3 * k + order[best]])
+			if greater or (variant == "ties_last" and equal):
+				best = i
+		order[k], order[best] = order[best], order[k]
+		c = order[k]
+		p = a[3 * k + c]
+		ok = ok if p != 0 else 0
+		columns += a[3 * k:3 * k + 3]
+		axes.append(c)
+		n = list(a)
+		for j in range(3):
+			if j != c:
+				n[3 * k + j] = quotient64(a[3 * k + j] * ONE, p, zero)
+		n[3 * k + c] = quotient64(1 << 32, p, zero)
+		for i in range(4):
+			if i == k:
+				continue
+			taken = a[3 * i + c]
+			n[3 * i + c] = neg(quotient64(taken * ONE, p, zero))
+			for j in range(3):
+				if j == c:
+					continue
+				if variant == "normalized":
+					n[3 * i + j] = wrap(a[3 * i + j] - mul(taken, n[3 * k + j]))
+				else:
+					n[3 * i + j] = wrap(a[3 * i + j] - quotient64(taken * a[3 * k + j], p, zero))
+		a = n
+	words = [0] * 12
+	for k in range(3):
+		for j in range(3):
+			words[3 * order[k] + j] = a[3 * k + order[j]]
+		words[9 + k] = a[9 + order[k]]
+	return transpose_words(words) + [ok], columns + axes + [ok]
+
+
 # ---------- The cases ----------
 
 UNIT = [ONE, 0, 0, 0, ONE, 0, 0, 0, ONE, 0, 0, 0]
@@ -434,6 +498,18 @@ def cases_invert(rng):
 	return [(m, [0] * ARG_WORDS) for m in out]
 
 
+def cases_eliminate(rng):
+	out = [m for m, _arg in cases_invert(rng)]
+	# Equal magnitudes (which of them is the pivot), zero pivots, and -32768.0 as the largest of all.
+	out += [[ONE, ONE, ONE, ONE, 2 * ONE, ONE, ONE, ONE, 3 * ONE, ONE, 2 * ONE, 3 * ONE],
+		[0, 0, ONE, ONE, ONE, ONE, ONE, -ONE, ONE, ONE, ONE, ONE],
+		[MIN, 0, 0, MAX, ONE, 0, MAX, 0, ONE, ONE, ONE, ONE],
+		[0, 0, 0, 0, ONE, 0, 0, 0, ONE, ONE, -ONE, ONE]]
+	for _ in range(4 * RANDOM_CASES):
+		out.append(([rng.randrange(-2, 3) * ONE for _ in range(9)] + small(rng, 3, 64), [0] * ARG_WORDS)[0])
+	return [(m, [0] * ARG_WORDS) for m in out]
+
+
 def cases_lookat(rng):
 	out = [
 		(UNIT, [0, 0, 0, 0, 0, ONE, 0, ONE]),
@@ -468,6 +544,8 @@ def runs(rng):
 	inv_e = ("rule", "products", "quot_floor", "quot_wrap", "t_neg_floor", "det_row", "neg_saturate")
 	inv_p = ("rule", "exact", "quot_floor", "quot_wrap", "t_exact", "det_row", "neg_saturate")
 	layout = cases_layout(rng)
+	eliminate = cases_eliminate(random.Random(SEED + 1254))
+	eliminate_sets = ("rule", "ties_last", "lowest", "min_small", "normalized", "zero_quot")
 	return [
 		("sqrt", "_run_sqrt", cases_sqrt(rng), {v: (lambda m, a, v=v: model_sqrt(a, v)) for v in
 			("rule", "nearest", "ceil")}),
@@ -493,6 +571,10 @@ def runs(rng):
 			{v: (lambda m, a, v=v: model_invert(m, "products", v)) for v in inv_p}),
 		("lookat", "_run_lookat", cases_lookat(rng), {v: (lambda m, a, v=v: model_lookat(m, a, v)) for v in
 			("rule", "root_nearest", "ratio_floor", "product_nearest", "turn_apart", "neg_saturate")}),
+		("eliminate", "_run_eliminate", eliminate,
+			{v: (lambda m, a, v=v: model_eliminate(m, v)[0]) for v in eliminate_sets}),
+		("steps", "_run_steps", eliminate,
+			{v: (lambda m, a, v=v: model_eliminate(m, v)[1]) for v in ("rule", "ties_last", "lowest")}),
 	]
 
 

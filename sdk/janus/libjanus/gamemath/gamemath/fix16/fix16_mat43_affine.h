@@ -1,11 +1,12 @@
 /**
  *    Name:         fix16_mat43_affine.h
  *    Description:  A fix16_mat43_t's words by rows or by columns, a turn about any axis by a sine and cosine, the
- *                  inverse of any matrix by its cofactors, and a look-at from a point to a point turned about the
- *                  view (#585)
- *    Version:      0.1.2
+ *                  inverse of any matrix by its cofactors or by elimination, and a look-at from a point to a point
+ *                  turned about the view (#585, #1254)
+ *    Version:      0.2.0
  *    Created:      09-12-2026
- *    Modified:     18-12-2026 (0.1.2: an example for every function, #44);
+ *    Modified:     31-12-2026 (0.2.0: fix16_mat43_elimination_invert, #1254);
+ *                  18-12-2026 (0.1.2: an example for every function, #44);
  *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  09-12-2026
  *    Author:       Sebastian Toyos
@@ -27,6 +28,8 @@
  *      negatives. A quotient outside signed 32 bits overflows to H'7FFFFFFF when positive and H'80000000 when
  *      negative (10.3.3, p.293, with DVCR's OVFIE at 0, as Janus leaves it). //? The console's quotients of negative
  *      operands are sdk/tests/sh2_divu's (#519, on #439's list); the native truncates (emu sh2.cpp, divide64).
+ *    - fix16_mat43_elimination_invert's quotients q(n, d) are the division unit's of a 64-bit n (10.3.2, p.292):
+ *      truncated toward zero, and overflowing as above, a divisor of 0 among the overflows.
  *    - A root is uint64_sqrt: floor(sqrt) of the exact 64-bit sum of the squares.
  *    - A value negated is negated as a 32-bit word: -32768.0 (H'80000000) stays itself. A word sum wraps modulo
  *      2^32. Neither saturates.
@@ -35,7 +38,7 @@
 /**
  * @file
  * @brief A fix16_mat43_t's words by rows or by columns, a turn about any axis by a sine and cosine, the inverse of any
- * matrix by its cofactors, and a look-at from a point to a point turned about the view (#585).
+ * matrix by its cofactors or by elimination, and a look-at from a point to a point turned about the view (#585, #1254).
  */
 
 #ifndef _JANUS_GAMEMATH_FIX16_MAT43_AFFINE_H_
@@ -177,6 +180,62 @@ extern void fix16_mat43_inplace_axis_sincos_rotate(fix16_mat43_t *m0, const fix1
 /// @endcode
 extern bool fix16_mat43_cofactor_invert(const fix16_mat43_t *m0, fix16_mat43_t *result,
     fix16_mat43_sum_rule_t rule);
+
+/// @brief What fix16_mat43_elimination_invert's steps were: for a caller that carries another vector through them.
+typedef struct fix16_mat43_elimination {
+	/// @brief The component (0 x, 1 y, 2 z) step k took as its pivot's.
+	uint32_t axis[3];
+	/// @brief The rotation's column k as step k found it; its pivot is its component axis[k].
+	fix16_vec3_t column[3];
+} fix16_mat43_elimination_t;
+
+/// @brief @p result becomes the inverse of @p m0 as a transform, by Gauss-Jordan elimination with the pivot chosen:
+/// a second way beside fix16_mat43_cofactor_invert that works out no determinant, so it takes the matrices whose
+/// determinant doesn't fit fix16.
+///
+/// @details Which to take, by their error against exact arithmetic (#1254, errors in steps of 2^-16): for turns
+/// without a scale the cofactors are as good or half a step better and cost fewer divisions (9 against 36). For a
+/// scale under 1/8 the determinant has few bits or none (all of 2995 scales from 1/256 to 1/64 refused), and for one
+/// past 32 it doesn't fit (a median error of 11149 steps on general matrices of elements up to 64, where elimination's
+/// is 1.2): there this one is the one that answers.
+///
+/// With q(n, d) the division unit's quotient of a 64-bit n by d (truncated toward zero; past signed 32 bits, and for
+/// d = 0, H'7FFFFFFF when the signs agree, 0 counting as positive, else H'80000000: SH7604 Hardware Manual 10.3.3),
+/// the matrix is taken as four rows of three words a, a[k] = the rotation's column k (k = 0, 1, 2) and a[3] = the
+/// translation. Step k (0, 1, 2) takes row k and one component c:
+///
+/// - c is, of the components no earlier step took, the one where a[k][c] has the largest magnitude; of equals, the
+///   first in the order they stand in, which starts as 0, 1, 2, and the one taken changes places with the one in
+///   place k;
+/// - with p = a[k][c] and every right side the values before the step, for each row i other than k (the translation
+///   among them) and each component j other than c: a[k][c] = q(2^32, p); a[k][j] = q(a[k][j] 2^16, p);
+///   a[i][c] = -q(a[i][c] 2^16, p); a[i][j] = a[i][j] - q(a[i][c] a[k][j], p), the product whole in 64 bits.
+///
+/// Then, c0, c1 and c2 being the components the steps took, the inverse's rotation column ck has a[k][cm] as its
+/// component m, and its translation's component m is a[3][cm]. Sums, differences and negations are words (modulo
+/// 2^32). The pivot keeps every row's quotient at most 1.0 in size.
+///
+/// It divides 36 times on the calling CPU's division unit, which is the program's, not an interrupt handler's
+/// (cpu/divu.h, #765).
+///
+/// @param m0          The matrix.
+/// @param result      The inverse; it may be @p m0.
+/// @param elimination The steps, or NULL.
+///
+/// @returns false when a step's pivot is 0: @p m0 has no inverse to this arithmetic. @p result and @p elimination are
+/// written all the same, with what the divisions by 0 leave, and @p result is then no inverse (unlike
+/// fix16_mat43_cofactor_invert, which leaves it unchanged).
+///
+/// ### Example
+/// @code{.c}
+/// extern const fix16_mat43_t model; // the program's matrix, scaled by 64
+/// fix16_mat43_t inverse;
+/// if (fix16_mat43_elimination_invert(&model, &inverse, NULL)) {
+/// 	// inverse is model's inverse
+/// }
+/// @endcode
+extern bool fix16_mat43_elimination_invert(const fix16_mat43_t *m0, fix16_mat43_t *result,
+    fix16_mat43_elimination_t *elimination);
 
 /// @brief @p m0 becomes @p m0 x V x (move by -@p from): V the view from @p from towards @p to, turned about its
 /// direction by the turn whose sine and cosine are @p sin_value and @p cos_value.

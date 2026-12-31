@@ -2,9 +2,10 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.33.0
+	Version:      0.34.0
 	Created:      28-11-2026
-	Modified:     25-12-2026 (0.32.0: slScrAutoDisp by the banks the data is in, #1040;
+	Modified:     31-12-2026 (0.34.0: slInversMatrix and slLookAt are exact over math.md's records, #1254)
+	              25-12-2026 (0.32.0: slScrAutoDisp by the banks the data is in, #1040;
 	              the rotation tables only with a rotation screen on, #1041; 0.33.0: slScrMatSet with a
 	              coefficient table, #947)
 	              07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
@@ -346,7 +347,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
 |---|---|---|---|
 | system | 15 | 15 | slSynch's own `//?` are #257's; the SMPC's writes of a frame and of slInitSystem's call are SGL's (#486); the level-1 DMA's table isn't in the spec (#486) |
 | event | 9 | 9 | #16 waits for its verdict; #331's answers are in (#402), but a MaxEvents above 256 and a take above 7FFF other than FFFF, which event.md didn't run |
-| math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
+| math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256) |
 | scroll | 62 | 62 | none: slScrAutoDisp by #522's and #934's rule (#531, #1040) |
 | sprite | 4 | 4 | none: slDispSpriteHV turns by #361's sine (#401) |
 | polygon | 17 | 15 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slSetDepthTbl, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon, slInitGouraud, slSetGouraudTbl, slSetGouraudColor, slGouraudTblCopy, slNearClipFlag) | slSetAmbient and slSetFlatColor; a lit face with a texture in CL64Bnk and CL128Bnk isn't measured (`//?`, #508) |
@@ -360,11 +361,9 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
   them. SaturnRingLib's 39 samples compile against it, link and run (above).
 - The functions come module by module, from `spec/sgl/<module>.md`:
   - **math** (`math.c`, `math_internal.h`, `sine_table.inc`): 23 of its 25. On the native, `py
-    sdk/tests/sgl_math.py <reference>` gives 23 of math.md's 30 cases word for word (the stack, get, load,
-    unit, transpose, translate, scale, every rotation, the point, four of slLookAt's six); on the PC, `py
-    sdk/tests/sgl_math_records.py` runs `spec/sgl/records/`: slInversMatrix 492 of 646 cases, slLookAt 46 of 83.
-    What differs is what math.md's rules don't reach yet (#256): slInversMatrix's general rotation part,
-    slLookAt's turn by the angle (the last bit) and its view straight up or down. The sine and cosine are
+    sdk/tests/sgl_math.py <reference>` gives math.md's 30 cases word for word, and every record of slInversMatrix
+    (646 and 360), slLookAt (83 and 340) and slScrMatConv (240) in `spec/sgl/records/` (#1254); on the PC, `py
+    sdk/tests/sgl_math_records.py` runs the same records. The sine and cosine are
     gamemath's (#576, `fix16_sincos_trunc_step` with 32768 steps a turn, the true value truncated toward zero), with
     SGL's errors kept over the call as `SGL exception:` lists in `sine_table.inc`: 2 sine and 3891 cosine steps of
     32768, which `gen_sine.py` finds against gamemath's table and checks with math.md's SHA-256. `slCheckOnScreen` and
@@ -377,11 +376,12 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     matrix with slGetMatrix. The rest is gamemath's too (#585, `fix16_mat43_affine.h`), with SGL's choices passed:
     the words by columns (`fix16_mat43_words_load`/`_store`, `FIX16_MAT43_LAYOUT_COLUMNS`), the stack's depth and
     start level (#255, `fix16_mat43_stack_level_init`), slRotAX's turn about any axis
-    (`fix16_mat43_inplace_axis_sincos_rotate`), slInversMatrix's inverse (`fix16_mat43_cofactor_invert`), both with
-    each product floored on its own (`FIX16_MAT43_SUM_PRODUCTS_16_16`), and slLookAt
-    (`fix16_mat43_inplace_lookat_sincos`). What stays SGL's own, marked in `math.c`: the sine's exceptions,
-    slInversMatrix's translation (an `SGL exception:`, its low 8 bits lost: 403 words in 154 of the record's 646
-    cases), the translation slTransposeMatrix clears, and slCalcPoint's returned address. On the PC (`--cc`), `sdk/host` has the C version of gamemath's SH-2 instructions (`sdk/tests/host_gamemath.py`).
+    (`fix16_mat43_inplace_axis_sincos_rotate`) with each product floored on its own
+    (`FIX16_MAT43_SUM_PRODUCTS_16_16`), slInversMatrix's inverse (`fix16_mat43_elimination_invert`, #1254), and
+    slLookAt's three turns and move (`fix16_mat43_inplace_z_sincos_rotate`, `_x_`, `_y_`,
+    `fix16_mat43_inplace_translate`, the quotients `fix16_div`'s). What stays SGL's own, marked in `math.c`: the sine's
+    exceptions, slInversMatrix's translation (an `SGL exception:`, its low 8 bits lost: 1190 words in 453 of the 1006
+    recorded matrices), slLookAt's even roots and its divisions by 0, the translation slTransposeMatrix clears, and slCalcPoint's returned address. On the PC (`--cc`), `sdk/host` has the C version of gamemath's SH-2 instructions (`sdk/tests/host_gamemath.py`).
   - **system** (`system.c`, `sgl_internal.h`): slInitSystem, slSynch, slDynamicFrame,
     slTVOff, slTVOn, slDMACopy, slDMAWait, DMA_ScuMemCopy, slCheckIntBackSet, slIntBackCancel, slSlaveFunc,
     SYS_CheckTrack, SYS_Exit, and the variables SaturnRingLib
@@ -475,7 +475,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     taken into account (`scroll.c`'s header). The rotation parameter functions (#521): slRparaInitSet, slCurRpara,
     slScrMatSet (records/slScrMatSet.txt's 480 tables and records/slScrMatSet_wrap.txt's; with a coefficient table,
     records/scroll_ktable.txt's 1060, its coefficients too, #947), slScrMatConv
-    (3 of the 240 cases checked, the others need slInversMatrix's #256), slKtableRA/RB, slMakeKtable (its SHA-256)
+    (its 240 cases, #1254), slKtableRA/RB, slMakeKtable (its SHA-256)
     and slMapNbg2. A number past 11FH writes nothing (docs/decisions.md). slColOffsetBUse follows #380, which its
     round 2 contradicts (set aside, with the reason). `--controls` also runs 16 copies of `scroll.c` with one rule
     broken in each, which must fail. slScrAutoDisp (#531): its two old records, every line from the base state in the

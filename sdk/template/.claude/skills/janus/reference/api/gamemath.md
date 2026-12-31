@@ -2,9 +2,10 @@
 	Name:         gamemath.md
 	Description:  gamemath's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.2.0
+	Version:      0.2.1
 	Created:      17-12-2026
-	Modified:     24-12-2026 (0.2.0: the 4-vector and the 4x4 matrix, #96)
+	Modified:     31-12-2026 (0.2.1: fix16_mat43_elimination_invert, #1254)
+	              24-12-2026 (0.2.0: the 4-vector and the 4x4 matrix, #96)
 	Author:       Sebastian Toyos
 -->
 
@@ -193,6 +194,7 @@ an operand.
 - `fix16_mat43_words_store(m0, words, layout)` — store matrix's 12 words in given layout.
 - `fix16_mat43_inplace_axis_sincos_rotate(m0, axis, sin_value, cos_value, rule)` — Rodrigues' rotation about arbitrary axis; unit axis gives rotation, longer axis scales.
 - `fix16_mat43_cofactor_invert(m0, result, rule)` — inverse by cofactors/determinant; handles any non-singular rotation (scale, shear). Returns false if determinant is 0.
+- `fix16_mat43_elimination_invert(m0, result, elimination)` — inverse by pivoted elimination, no determinant: for scales the cofactors can't take (under 1/8 or past 32). Returns false on a pivot of 0 (result then written, no inverse).
 - `fix16_mat43_inplace_lookat_sincos(m0, from, to, sin_value, cos_value)` — view from `from` toward `to` with roll. Returns false when direction has no x/z part or L ≥ 32768.0.
 
 ## Plane (fix16_plane_t)
