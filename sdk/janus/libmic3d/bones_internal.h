@@ -1,9 +1,9 @@
 /**
  *    Name:         bones_internal.h
  *    Description:  What bones.c, bones_scene.c and bones_faces.sx share of a model of bones (#1162)
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     31-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -143,6 +143,14 @@ _shade_get(int32_t base, int32_t darkest, const int16_t *light, const int8_t *n,
 	const int32_t shade = (((base << 7) + (from_behind ? -lit : lit)) << 1) >> 16;
 
 	return (shade < darkest) ? darkest : (shade >= BONES_SHADES) ? (BONES_SHADES - 1) : shade;
+}
+
+// Four times the dots nearer that a face's flags say (BONES_FACE_NEARER), in 1/16 of a dot: what comes off the sum of its
+// four corners' distances, or off four times a ground's furthest. bones_faces.sx does the same.
+static inline int32_t __always_inline
+_nearer_get(const bones_face_t *f)
+{
+	return (f->flags & BONES_FACE_NEARER(~0)) << (1 + DOT_SHIFT);
 }
 
 static inline uint16_t

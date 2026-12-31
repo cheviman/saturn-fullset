@@ -4,9 +4,9 @@
  *                  program's memory (#1162): alone, in a row by depth or linked by it, on either SH-2; or many of them
  *                  with loose commands in one order of depth, a scene that both SH-2s make. A loose quad or sprite placed
  *                  by the models' camera and arithmetic, and points projected once for the quads that share them (#1190)
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     31-12-2026
  *    Author:       Sebastian Toyos
  *
  *    A third way to draw, beside render_mesh_xform and model_draw. A model animated by its points keeps every point of
@@ -86,7 +86,9 @@ __BEGIN_DECLS
 
 /// A face's flag: both its sides are seen.
 #define BONES_FACE_TWO_SIDED		0x0001
-/// A face's flags: how many dots nearer it is taken to be, 0 to 127, to be over what it hides.
+/// A face's flags: how many dots nearer it is taken to be, 0 to 127, to be over what it hides. It counts alone and in a
+/// scene: it comes off the distance that its depth is made of, its corners' mean or a ground's furthest, and takes it no
+/// nearer than the first step of depth.
 #define BONES_FACE_NEARER(dots)		(((dots) & 0x7F) << 1)
 /// A face's flags: the shape it is of, 0 to 31. A pose draws the shapes that its bits say.
 #define BONES_FACE_SHAPE(shape)		((shape) << 8)

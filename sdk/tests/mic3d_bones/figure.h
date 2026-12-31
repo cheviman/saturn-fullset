@@ -3,9 +3,9 @@
  *    Description:  What mic3d/bones.h's checks draw (#1162): a figure of FIGURE_BONES boxes with three frames, and a ground
  *                  that goes behind the eye, both made here, and each way of drawing them. The same on the PC (host.c) and
  *                  on a console (main.c)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     31-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -84,5 +84,7 @@ uint32_t figure_scene_link(void);
 // The order the last run's commands are drawn in, and a number of their words but the links
 void figure_drawn_get(uint32_t run, figure_drawn_t *drawn);
 uint32_t figure_hash(const figure_drawn_t *drawn);
+// nearer.c's checks of BONES_FACE_NEARER (#1266): how many are right, of *checks
+uint32_t nearer_check(uint32_t *checks);
 
 #endif /* !MIC3D_BONES_FIGURE_H */

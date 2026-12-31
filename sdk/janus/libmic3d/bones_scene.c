@@ -3,9 +3,9 @@
  *    Description:  A scene of models of bones and loose commands in one order of depth, made by both SH-2s (#1162): what
  *                  mic3d/bones.h states of it. bones.c turns the bones and the points, and bones_faces.sx has the loop of the
  *                  faces for the SH-2
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     31-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The items are a list that both SH-2s take from, the next one each time. Each writes the faces of its items straight
@@ -387,7 +387,7 @@ _cut_face_add(bones_scene_work_t *work, const bones_pose_t *pose, const bones_fa
 		vdp1_cmdt_t * const cmdt = &work->cmdts[work->count];
 
 		_face_write(cmdt, pose, f, &to[0], &to[1], &to[2], &to[3], code, camera->centre_x, camera->centre_y);
-		_command_chain(work, cmdt, ground ? (furthest * 4) : depth);
+		_command_chain(work, cmdt, (ground ? (furthest * 4) : depth) - _nearer_get(f));
 	}
 }
 
@@ -481,7 +481,7 @@ _slices_add(bones_scene_work_t *work, const bones_pose_t *pose, const bones_face
 			// CMDSRCA counts 8 bytes: two for each 8 dots by 4 rows
 			cmdt->cmd_srca += ((down ? done : (high - row)) * wide) / 2;
 			cmdt->cmd_size = (wide << 8) | (row - done);
-			_command_chain(work, cmdt, ground ? (furthest * 4) : depth);
+			_command_chain(work, cmdt, (ground ? (furthest * 4) : depth) - _nearer_get(f));
 		}
 
 		done = row;
@@ -609,7 +609,8 @@ static_assert((offsetof(bones_faces_t, end) == 16) && (offsetof(bones_faces_t, n
 	(offsetof(bones_faces_t, shades) == 96) && (offsetof(bones_faces_t, face) == 100) &&
 	(offsetof(bones_faces_t, centre) == 116), "bones_faces.sx goes by these");
 static_assert((STEPS == 1024) && (NEAR_STEPS == 512) && (NEAR_SHIFT == 7) && (FAR_SHIFT == 10) && (DOT_SHIFT == 4) &&
-	(BONES_SHADES == 16) && (BONES_TEXTURE_SHADES == 2) && (BONES_FACE_TWO_SIDED == 1), "bones_faces.sx goes by these");
+	(BONES_SHADES == 16) && (BONES_TEXTURE_SHADES == 2) && (BONES_FACE_TWO_SIDED == 1) &&
+	(BONES_FACE_NEARER(~0) == 0xFE), "bones_faces.sx goes by these");
 
 void
 __bones_faces_near_add(bones_faces_t *faces, const bones_face_t *face, const int8_t *normal)
@@ -678,7 +679,8 @@ _faces_add_c(bones_faces_t *faces)
 		pairs[5] = PAIR((c->x >> DOT_SHIFT) + camera->centre_x, (c->y >> DOT_SHIFT) + camera->centre_y);
 		pairs[6] = PAIR((d->x >> DOT_SHIFT) + camera->centre_x, (d->y >> DOT_SHIFT) + camera->centre_y);
 
-		int16_t * const chain = _chain_get(work, ground ? (_furthest_get(a, b, c, d) * 4) : (a->z + b->z + c->z + d->z));
+		const int32_t depth = (ground ? (_furthest_get(a, b, c, d) * 4) : (a->z + b->z + c->z + d->z)) - _nearer_get(f);
+		int16_t * const chain = _chain_get(work, (depth < 0) ? 0 : depth);
 
 		if (lit) {
 			shade = _shade_get(base, darkest, bones[f->bone].light, n, area >= 0);
