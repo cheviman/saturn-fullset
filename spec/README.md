@@ -1,9 +1,9 @@
 <!--
 	Name:         README.md
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
-	Version:      0.3.0
+	Version:      0.3.1
 	Created:      28-11-2026
-	Modified:     29-12-2026
+	Modified:     31-12-2026
 	Author:       Sebastian Toyos
 -->
 # spec/: SGL and SBL, as behavior
@@ -85,8 +85,9 @@ Sega's original headers was not checked: the original headers were not read.
     starts at, when SGL reads a model, and what happens past each size of the work area (#271).
     `polygon.md`: models with several faces (#271).
 - `sgl/records/<function>.txt`: measured pairs too many for a section, one line each, what went in and
-  what came out in hex, for a function whose exact rule is not reached (#256: `slInversMatrix`,
-  `slLookAt`). They are the reference an implementation is checked against.
+  what came out in hex (#256: `slInversMatrix`, `slLookAt`, whose exact rules `math.md` has since
+  #1254, with the kinds the first files lack in `slInversMatrix_general.txt` and
+  `slLookAt_general.txt`). They are the reference an implementation is checked against.
   - The 14 scroll functions of #270 (the maps, pages and bit maps) have an exact rule in their
     sections, and their files hold the rest of the run each section starts: one line per step, its
     calls with every argument as a value, then `->` and the VDP2 registers that differ from the
