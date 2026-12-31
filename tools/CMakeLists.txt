@@ -6,9 +6,9 @@
 #               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and, installed for a game's
 #               own programs, the disc image's sources (#918), the check that reads a disc back and the disc maker's sources
 #               (#1099). With SATURN_MODEL_EDITOR, satmodel, the model editor (#1049).
-# Version:      0.11.0
+# Version:      0.12.0
 # Created:      17-11-2026
-# Modified:     30-12-2026 (0.11.0: satscsp, #1240); 30-12-2026 (0.10.4: satasset's mesh_bake.c, #699);
+# Modified:     31-12-2026 (0.12.0: satasset's pcm_stream.c, #1265); 30-12-2026 (0.11.0: satscsp, #1240); 30-12-2026 (0.10.4: satasset's mesh_bake.c, #699);
 #               29-12-2026 (0.10.3: MSVC's runtime inside each tool, as the emulator satmodel links builds since f3ef7547, #1184);
 #               28-12-2026 (0.10.2: janus's picture.c, #1090), 28-12-2026 (0.10.1: on Windows the tools take paths outside the ANSI code page, utf8.manifest, #1094);
 #               27-12-2026 (0.10.0: share/janus/maker and check_disc.py installed, #1099);
@@ -113,7 +113,7 @@ list(TRANSFORM SATASSET_MODEL_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 add_executable(satasset asset/satasset.c ${SATASSET_MODEL_SOURCES}
 	asset/bones_mesh.c asset/pcm.c asset/fontfile.c asset/po.c
 	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c asset/module.c
-	asset/module_song.c asset/audio.c asset/rate.c asset/qoa.c
+	asset/module_song.c asset/audio.c asset/rate.c asset/qoa.c asset/pcm_stream.c
 	# What the files of Tiled, LDtk and Aseprite become (#691); their readers are in the list above.
 	asset/editor_out.c
 	# libcodec's QOA decoder as it is: satasset decodes with it each file it writes (#50).

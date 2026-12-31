@@ -736,6 +736,8 @@ typedef struct scsp_sound_feed {
 	uint16_t offset;
 	/// @brief Whether the feed ran out of sound and nothing has been written since.
 	bool silent;		/* it ran out, and nothing was written since */
+	/// @brief Whether its samples are the SCSP's PCM8B, a byte each: scsp_sound_feed_pcm8_alloc() (#1265).
+	bool pcm8b;
 	/* How many times this play ran out of sound, and the blocks that had some silence in them, or were all of it,
 	 * because of that. They are counted when the program comes to write (scsp_sound_feed_room_get() or _write()). */
 	/// @brief How many times this play ran out of sound (underruns).
@@ -780,6 +782,23 @@ int32_t scsp_sound_feed_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t
 /// int32_t err = scsp_sound_feed_short_alloc(&voice, 1, 7, 512); // 7,180 bytes of sound RAM
 /// @endcode
 int32_t scsp_sound_feed_short_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks, uint16_t samples);
+
+/// @brief scsp_sound_feed_alloc() for samples of 8 bits (PCM8B, two's complement, ST-077-R2 p. 37), written by
+/// scsp_sound_feed_pcm8_write() (#1265).
+/// @details Half the sound RAM: a channel takes SCSP_SOUND_FEED_PCM8_PART_SIZE(blocks), 4,096 bytes a block and 12 more.
+/// A sample is the slot's 16 bits with the low ones 0, so its noise is 48 dB further up than a 16-bit sample's
+/// (#1160 measured it for effects). Everything else is scsp_sound_feed_alloc()'s, scsp_sound_feed_write() aside.
+/// @param feed Receives the initialised feed structure.
+/// @param channels Maximum channels for the feed, 1 or 2.
+/// @param blocks Number of ring blocks, SCSP_SOUND_FEED_BLOCKS_MIN to _MAX.
+/// @return As scsp_sound_feed_alloc().
+///
+/// ### Example
+/// @code{.c}
+/// scsp_sound_feed_t music;
+/// int32_t err = scsp_sound_feed_pcm8_alloc(&music, 2, 8); // 65,560 bytes of sound RAM
+/// @endcode
+int32_t scsp_sound_feed_pcm8_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks);
 
 /* Begins a play of channels channels on the slots from slot up: what they played stops, and the driver clears the
  * ring. Queued, a command a channel (some 20 us each); after an error the feed isn't open, and this may be called
@@ -831,6 +850,23 @@ uint32_t scsp_sound_feed_room_get(scsp_sound_feed_t *feed);
 /// uint32_t took = scsp_sound_feed_write(&feed, chans, 256);
 /// @endcode
 uint32_t scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, uint32_t count);
+
+/// @brief scsp_sound_feed_write() for a feed of 8-bit samples (scsp_sound_feed_pcm8_alloc(), #1265): the CPU copies
+/// them, whatever scsp_sound_feed_dma_set() says.
+/// @details samples need no alignment. //? What a sample costs on the console isn't measured: by longwords, a quarter
+/// of the writes of a 16-bit feed's.
+/// @param feed An open feed of 8-bit samples.
+/// @param samples Array of per-channel sample pointers.
+/// @param count Number of samples to write per channel.
+/// @return How many samples were written, less than count when there is no room.
+///
+/// ### Example
+/// @code{.c}
+/// static int8_t left[256], right[256];
+/// const int8_t *chans[2] = { left, right };
+/// uint32_t taken = scsp_sound_feed_pcm8_write(&music, chans, 256);
+/// @endcode
+uint32_t scsp_sound_feed_pcm8_write(scsp_sound_feed_t *feed, const int8_t * const *samples, uint32_t count);
 
 /* The samples by the SCU's DMA (#1070): with it on, scsp_sound_feed_write() starts a transfer from the program's memory
  * and returns, and the SH-2 goes on. Off, as a feed begins, the CPU copies them. It stays as it is set from play to play.

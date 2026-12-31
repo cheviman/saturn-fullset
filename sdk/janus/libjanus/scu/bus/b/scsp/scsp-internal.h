@@ -24,6 +24,10 @@ extern int32_t __scsp_sound_queue(const uint16_t *words);
  * isn't room or scsp_sound_init() wasn't called. */
 extern uint32_t __scsp_sound_take(uint32_t bytes);
 
+/* scsp_feed.c's, for qoa_pool.c too: count 8-bit samples into sound RAM from a byte address, by words and longwords.
+ * What is before the first in its word stays, and what is after the last in its word becomes silence. */
+extern void __scsp_sound_copy8(uint32_t address, const uint8_t *samples, uint32_t count);
+
 /* The scsp_sound_init() calls until now: sound RAM taken under another count isn't its taker's any more. */
 extern uint32_t __scsp_sound_starts(void);
 

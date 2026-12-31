@@ -9,6 +9,7 @@ LIB_SRCS:= \
 	qoa.c \
 	qoa_sh2.sx \
 	stream.c \
+	stream_pcm.c \
 	video.c \
 	video_play.c
 

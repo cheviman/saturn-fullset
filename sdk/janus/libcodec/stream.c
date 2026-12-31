@@ -3,9 +3,10 @@
  *    Description:  Streamed sound (#17): see stream.h. The windows in work RAM, the decoding and the feeds, from one
  *                  call a turn of the program's loop. The drive's reads, and the other reads while a sound plays, are
  *                  drive.c's, which the video player reads with too (#400).
- *    Version:      0.12.0
+ *    Version:      0.13.0
  *    Created:      30-11-2026
- *    Modified:     29-12-2026 (0.12.0: a sound given a buffer to read ahead into reads by cd-block/read.h, and the
+ *    Modified:     31-12-2026 (0.13.0: a file of samples with nothing to decode, fed by stream_pcm.c, #1265);
+ *                  29-12-2026 (0.12.0: a sound given a buffer to read ahead into reads by cd-block/read.h, and the
  *                  program's reads go on while it plays, codec_stream_config_t's shared, #1224);
  *                  28-12-2026 (0.11.0: how much one update may do, codec_stream_config_t's update_sectors and one_share,
  *                  #1122);
@@ -43,15 +44,8 @@
 #include <stddef.h>
 #include <string.h>
 
-#include <cd-block/read.h>
-#include <fs/cd/cdfs.h>
+#include "stream_private.h"
 
-#include "drive.h"
-#include "qoa_feed.h"
-#include "stream.h"
-
-#define SECTOR_SIZE		CDFS_SECTOR_SIZE
-#define SECTOR_MASK		(SECTOR_SIZE - 1)
 #define CHANNELS_MAX		SCSP_SOUND_FEED_CHANNELS_MAX
 #define BLOCK_SAMPLES		SCSP_SOUND_RING_BLOCK
 
@@ -90,8 +84,6 @@
 // seek there (0.7 s the longest one measured, drive.c's SEEK_MOST_MS), with room to spare. The feed's decoded samples
 // are on top. //? Not measured on the console.
 #define MARK_MS			2000
-// A read's pieces queued at once: a buffer's end, and the file's, each split a fill in two.
-#define PIECES			2
 
 // The frame header's first longword is the channels and the rate, and its second the samples and the bytes (qoa.c).
 #define HEADER_CHANNELS_SHIFT	24
@@ -102,65 +94,6 @@
 #define RATE_MIN		((SCSP_RATE + 255) / 256)
 #define PAN_MAX			31
 #define SLOT_COUNT		32
-
-// A sound: its configuration and feed, what plays, and the drive's and the decoding's sides of it.
-typedef struct sound {
-	codec_stream_config_t config;
-	scsp_sound_feed_t feed;
-	codec_stream_state_t state;
-	// While it's paused, the sample it goes on from.
-	uint32_t place;
-	// The stream's figures; the drive's are in drive.stats (codec_stream_sound_stats_get()).
-	codec_stream_stats_t stats;
-	uint8_t partition;
-	drive_client_t drive;
-
-	// What plays: the file's shape, and how it plays.
-	codec_stream_file_t file;
-	scsp_sound_play_t play;
-	uint32_t start;
-	bool loop;
-	uint32_t frames;
-	uint32_t sectors;
-	uint32_t loop_frame;
-	uint32_t loop_skip;
-
-	// The decoding's side. put and get are positions in the sequence, in bytes, as far as each has got: the window
-	// holds what is between them. frame is the one at get.
-	struct {
-		uint32_t put;
-		uint32_t get;
-		uint32_t frame;
-		uint32_t tries;
-		bool ended;
-	} decoder;
-	qoa_feed_t qoa;
-
-	// The window, its bytes, and room after it for what a frame that reaches its end goes on with at its start; and
-	// each window slot's record of the transfer that filled it (SLOT_*_SHIFT), for the first bad header (#821).
-	uint8_t *window;
-	uint32_t window_size;
-	uint32_t *slot_info;
-
-	// With the drive shared (#1224): whether the window is the program's buffer and reads of the queue fill it; the
-	// reads, the oldest at head, and how many; the file's sector the next one begins with, or DRIVE_SECTOR_NONE; the
-	// sectors asked for and not yet in the window; whether it goes on asking until the buffer is full, and whether it
-	// has been full once; and the fails in a row, and the updates the oldest read has had nothing of.
-	bool shared;
-	struct {
-		cd_read_t read[PIECES];
-		uint32_t accounted[PIECES];
-		uint8_t head;
-		uint8_t count;
-		uint32_t next;
-		uint32_t asked;
-		uint32_t mark;
-		bool filling;
-		bool filled;
-		uint32_t tries;
-		uint32_t waited;
-	} reads;
-} sound_t;
 
 // Each sound's buffers, for any configuration. The second's are only in a program that calls codec_stream_sound_init():
 // each is a section of its own, and --gc-sections drops what nothing refers to. A program's CODEC_STREAM_BUFFERS()
@@ -195,6 +128,9 @@ static void _work(void);
 static void _keep(void);
 static uint32_t _frame_open(void *owner, qoa_feed_piece_t *piece);
 static void _frame_close(void *owner);
+
+// stream_pcm.c's: there only in a program whose codec_stream_config_t names one of its pcm (#1265).
+extern uint32_t __weak __codec_stream_pcm_info(const void *head, codec_stream_file_t *file);
 
 static const drive_owner_t _stream = { .work = _work, .service = codec_stream_update };
 static const qoa_feed_source_t _source = { .open = _frame_open, .close = _frame_close };
@@ -256,6 +192,13 @@ _file_size(const codec_qoa_info_t *info)
 	return _frame_offset(info, last) + _frame_size(info, last);
 }
 
+// Where a unit of what plays begins in the file: a QOA frame, or the first of the sectors of samples after the header's.
+static uint32_t
+_unit_offset(const codec_stream_file_t *file, uint32_t unit)
+{
+	return (file->bits != 0) ? (1 + unit * file->info.channels) * SECTOR_SIZE : _frame_offset(&file->info, unit);
+}
+
 // The sector after this one in the sequence.
 static uint32_t
 _sector_next(const sound_t *s, uint32_t sector)
@@ -263,7 +206,7 @@ _sector_next(const sound_t *s, uint32_t sector)
 	if (sector + 1 < s->sectors) {
 		return sector + 1;
 	}
-	return s->loop ? _frame_offset(&s->file.info, s->loop_frame) / SECTOR_SIZE : DRIVE_SECTOR_NONE;
+	return s->loop ? _unit_offset(&s->file, s->loop_frame) / SECTOR_SIZE : DRIVE_SECTOR_NONE;
 }
 
 // ---------- The drive's client ----------
@@ -621,7 +564,7 @@ _sample_at(const sound_t *s, uint32_t count)
 		return samples;
 	}
 
-	const uint32_t loop_start = s->loop_frame * CODEC_QOA_FRAME_SAMPLES + s->loop_skip;
+	const uint32_t loop_start = s->loop_frame * s->unit + s->loop_skip;
 
 	return loop_start + (count - left) % (samples - loop_start);
 }
@@ -687,7 +630,11 @@ _work(void)
 		sound_t * const s = &_sounds[i];
 
 		if (_active(s) && !_all_written(s)) {
-			__qoa_feed_decode(&s->qoa, _slices_wanted(s));
+			if (s->file.bits != 0) {
+				s->config.pcm->feed(s);
+			} else {
+				__qoa_feed_decode(&s->qoa, _slices_wanted(s));
+			}
 		}
 	}
 	__drive_finish();
@@ -741,17 +688,20 @@ _init(uint32_t sound, const codec_stream_config_t *config, const struct __codec_
 	// The feed taken since the last scsp_sound_init() is used again, as long as it has this shape: sound RAM isn't
 	// given back but all at once, by scsp_sound_init(), so each call taking more of it ran out after a few (#409).
 	if (s->feed.address != 0) {
-		if (config->channels != s->feed.channels_max || config->blocks != s->feed.blocks) {
+		if (config->channels != s->feed.channels_max || config->blocks != s->feed.blocks ||
+		    s->feed.pcm8b != (config->pcm != NULL && config->pcm->bytes == 1)) {
 			return CODEC_STREAM_ERROR_SOUND;
 		}
-	} else if (scsp_sound_feed_alloc(&s->feed, config->channels, config->blocks) != SCSP_SOUND_OK) {
+	} else if (((config->pcm != NULL) ? config->pcm->alloc(&s->feed, config->channels, config->blocks) :
+	    scsp_sound_feed_alloc(&s->feed, config->channels, config->blocks)) != SCSP_SOUND_OK) {
 		s->feed.address = 0;
 		return CODEC_STREAM_ERROR_SOUND;
 	}
 	scsp_sound_feed_dma_set(&s->feed, config->dma);
 	__drive_sound_lost_add(_sound_lost);
 	s->config = *config;
-	if (s->config.update_sectors == 0) {
+	s->takes_by_rate = (s->config.update_sectors == 0);
+	if (s->takes_by_rate) {
 		s->config.update_sectors = UPDATE_SECTORS;
 	}
 	s->shared = config->shared != NULL;
@@ -807,9 +757,18 @@ codec_stream_file_open(const char *path, codec_stream_file_t *file)
 	if (cd_block_sectors_read(entry.starting_fad, head, sizeof(head)) != 0) {
 		return CODEC_STREAM_ERROR_READ;
 	}
-	if (codec_qoa_info_get(head, sizeof(head), &file->info) == CODEC_QOA_ERROR ||
-	    file->info.channels > CHANNELS_MAX || file->info.rate < RATE_MIN || file->info.rate > SCSP_RATE ||
-	    _file_size(&file->info) > entry.size) {
+	uint32_t size = (__codec_stream_pcm_info != NULL) ? __codec_stream_pcm_info(head, file) : 0;
+
+	if (size == 0) {
+		if (codec_qoa_info_get(head, sizeof(head), &file->info) == CODEC_QOA_ERROR) {
+			return CODEC_STREAM_ERROR_FORMAT;
+		}
+		file->bits = 0;
+		file->level = 0;
+		size = _file_size(&file->info);
+	}
+	if (size == UINT32_MAX || file->info.channels > CHANNELS_MAX || file->info.rate < RATE_MIN ||
+	    file->info.rate > SCSP_RATE || size > entry.size) {
 		return CODEC_STREAM_ERROR_FORMAT;
 	}
 	file->fad = entry.starting_fad;
@@ -831,7 +790,8 @@ _playable(const sound_t *s, const codec_stream_file_t *file, const codec_stream_
 	}
 	if (file == NULL || play == NULL || file->info.samples == 0 || file->info.channels < 1 ||
 	    file->info.channels > s->config.channels || file->info.rate < RATE_MIN || file->info.rate > SCSP_RATE ||
-	    play->pan > PAN_MAX || play->start >= file->info.samples) {
+	    play->pan > PAN_MAX || play->start >= file->info.samples ||
+	    file->bits != ((s->config.pcm != NULL) ? 8 * s->config.pcm->bytes : 0)) {
 		return CODEC_STREAM_ERROR_ARGUMENT;
 	}
 	if (play->loop && (play->loop_start >= file->info.samples ||
@@ -862,10 +822,13 @@ _sequence_begin(sound_t *s, const codec_stream_file_t *file, const codec_stream_
 	s->file = *file;
 	s->start = play->start;
 	s->loop = play->loop;
-	s->frames = _frames(&file->info);
-	s->sectors = (_file_size(&file->info) + SECTOR_MASK) / SECTOR_SIZE;
-	s->loop_frame = play->loop ? play->loop_start / CODEC_QOA_FRAME_SAMPLES : 0;
-	s->loop_skip = play->loop ? play->loop_start % CODEC_QOA_FRAME_SAMPLES : 0;
+	s->unit = (file->bits != 0) ? SECTOR_SIZE / (file->bits / 8U) : CODEC_QOA_FRAME_SAMPLES;
+	s->frames = (file->info.samples - 1) / s->unit + 1;
+	s->sectors = (file->bits != 0) ? 1 + s->frames * file->info.channels :
+	    (_file_size(&file->info) + SECTOR_MASK) / SECTOR_SIZE;
+	s->loop_frame = play->loop ? play->loop_start / s->unit : 0;
+	s->loop_skip = play->loop ? play->loop_start % s->unit : 0;
+	s->pcm_at = 0;
 
 	(void)memset(&s->stats, 0, sizeof(s->stats));
 	if (!s->shared) {
@@ -876,20 +839,25 @@ _sequence_begin(sound_t *s, const codec_stream_file_t *file, const codec_stream_
 	(void)memset(&s->decoder, 0, sizeof(s->decoder));
 	__qoa_feed_reset(&s->qoa);
 	// As at a loop: the frame with start's sample is decoded from its first one, and what is before start isn't heard.
-	s->decoder.frame = play->start / CODEC_QOA_FRAME_SAMPLES;
-	s->qoa.skip = play->start % CODEC_QOA_FRAME_SAMPLES;
+	s->decoder.frame = play->start / s->unit;
+	s->qoa.skip = play->start % s->unit;
 
-	const uint32_t offset = _frame_offset(&file->info, s->decoder.frame);
+	const uint32_t offset = _unit_offset(file, s->decoder.frame);
 
 	_window_begin(s, offset);
 	if (s->shared) {
 		// The mark leaves a frame at least, which lies in so many sectors however it falls, and less than the buffer.
 		const uint32_t sectors = s->window_size / SECTOR_SIZE;
-		const uint32_t frame = CODEC_QOA_FRAME_SIZE(file->info.channels) / SECTOR_SIZE + 2;
+		// Samples lie by whole sectors, a sector a channel.
+		const uint32_t frame = (file->bits != 0) ? file->info.channels + 1 :
+		    CODEC_QOA_FRAME_SIZE(file->info.channels) / SECTOR_SIZE + 2;
 		uint32_t mark = s->config.shared_mark;
 
 		if (mark == 0) {
-			const uint32_t second = (uint32_t)(((uint64_t)CODEC_QOA_FRAME_SIZE(file->info.channels) * file->info.rate) /
+			// A second of the sound, in bytes.
+			const uint32_t second = (file->bits != 0) ?
+			    file->info.channels * file->info.rate * (file->bits / 8U) :
+			    (uint32_t)(((uint64_t)CODEC_QOA_FRAME_SIZE(file->info.channels) * file->info.rate) /
 			    CODEC_QOA_FRAME_SAMPLES);
 
 			mark = (uint32_t)(((uint64_t)second * MARK_MS / 1000) / SECTOR_SIZE) + 1;
@@ -919,6 +887,9 @@ _sequence_begin(sound_t *s, const codec_stream_file_t *file, const codec_stream_
 	s->drive.room = _client_room;
 	s->drive.taken = _client_taken;
 	s->drive.underruns = _client_underruns;
+	if (file->bits != 0) {
+		s->config.pcm->begin(s);
+	}
 	__drive_client_start(&s->drive, offset / SECTOR_SIZE);
 }
 
@@ -1080,7 +1051,7 @@ codec_stream_sound_pause(uint32_t sound, bool pause)
 		.level = s->play.level,
 		.pan = s->play.pan,
 		.loop = s->loop,
-		.loop_start = s->loop ? s->loop_frame * CODEC_QOA_FRAME_SAMPLES + s->loop_skip : 0,
+		.loop_start = s->loop ? s->loop_frame * s->unit + s->loop_skip : 0,
 		.start = s->place
 	};
 	const int32_t result = codec_stream_sound_play(sound, &file, &play);

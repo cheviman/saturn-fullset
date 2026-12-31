@@ -2,9 +2,10 @@
  *    Name:         scsp_feed.c
  *    Description:  The SH-2 side of the sound driver's feeds (scsp.h, #17): a ring in sound RAM for each channel that
  *                  the program fills while the slots play it, and the two counters it shares with the driver.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      30-11-2026
- *    Modified:     30-12-2026 (0.3.0: blocks shorter than CA's 4096 samples, #1221);
+ *    Modified:     31-12-2026 (0.4.0: feeds of 8-bit samples, #1265);
+ *                  30-12-2026 (0.3.0: blocks shorter than CA's 4096 samples, #1221);
  *                  26-12-2026 (0.2.0: the samples by the SCU's DMA, when the program asks, #1070)
  *    Author:       Sebastian Toyos
  */
@@ -79,7 +80,10 @@ static volatile bool _dma_started __uncached;
 static uint32_t
 _part_address(const scsp_sound_feed_t *feed, uint32_t part)
 {
-	return feed->address + part * SCSP_SOUND_FEED_SHORT_PART_SIZE((uint32_t)feed->blocks, (uint32_t)feed->block_samples);
+	// A part of 8-bit samples is a ring of half the bytes: as one of 16-bit blocks of half the samples (#1265).
+	const uint32_t samples = (uint32_t)feed->block_samples >> (feed->pcm8b ? 1 : 0);
+
+	return feed->address + part * SCSP_SOUND_FEED_SHORT_PART_SIZE((uint32_t)feed->blocks, samples);
 }
 
 // The samples of the whole ring, and where its LEA is.
@@ -202,6 +206,55 @@ _copy(uint32_t address, const int16_t *samples, uint32_t count)
 	}
 }
 
+// The SH-2 writes sound RAM by words and longwords only, never by bytes (ST-077-R2 3.1, caution (1), p. 19): a piece of
+// 8-bit samples that begins or ends inside a word writes it whole.
+
+// count bytes from a byte address. What is before the first in its word stays, read from sound RAM; what is after the
+// last isn't written yet, and becomes silence.
+void
+__scsp_sound_copy8(uint32_t address, const uint8_t *samples, uint32_t count)
+{
+	if ((address & 1) != 0 && count != 0) {
+		volatile uint16_t * const word = (volatile uint16_t *)SOUND_RAM(address - 1);
+
+		*word = (uint16_t)((*word & 0xFF00) | *samples++);
+		address++;
+		count--;
+	}
+	if ((address & 2) != 0 && count >= 2) {
+		*(volatile uint16_t *)SOUND_RAM(address) = (uint16_t)((samples[0] << 8) | samples[1]);
+		samples += 2;
+		address += 2;
+		count -= 2;
+	}
+
+	volatile uint32_t *to = (volatile uint32_t *)SOUND_RAM(address);
+
+	if (((uintptr_t)samples & 3) == 0) {
+		const uint32_t *from = (const uint32_t *)(const void *)samples;
+
+		for (uint32_t n = count / 4; n != 0; n--) {
+			*to++ = *from++;
+		}
+		samples = (const uint8_t *)from;
+	} else {
+		for (uint32_t n = count / 4; n != 0; n--, samples += 4) {
+			*to++ = ((uint32_t)samples[0] << 24) | ((uint32_t)samples[1] << 16) | ((uint32_t)samples[2] << 8) |
+			    samples[3];
+		}
+	}
+
+	volatile uint16_t *word = (volatile uint16_t *)to;
+
+	if ((count & 2) != 0) {
+		*word++ = (uint16_t)((samples[0] << 8) | samples[1]);
+		samples += 2;
+	}
+	if ((count & 1) != 0) {
+		*word = (uint16_t)(samples[0] << 8);
+	}
+}
+
 // Whether a write may use the DMA: the master (an end's interrupt is its alone), with no interrupt masked, so not from a
 // handler, which may have come in the middle of the program's own use of the level; and the level unused.
 static bool
@@ -275,8 +328,9 @@ _dma_start(uint32_t xfers)
 	return start;
 }
 
-int32_t
-scsp_sound_feed_short_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks, uint16_t samples)
+// A feed's sound RAM, of 16 bits a sample or of 8 (#1265).
+static inline __always_inline int32_t
+_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks, uint16_t samples, bool pcm8b)
 {
 	if (feed == NULL || channels < 1 || channels > SCSP_SOUND_FEED_CHANNELS_MAX ||
 	    blocks < SCSP_SOUND_FEED_BLOCKS_MIN || blocks > SCSP_SOUND_FEED_BLOCKS_MAX ||
@@ -289,8 +343,8 @@ scsp_sound_feed_short_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t b
 		return SCSP_SOUND_ERROR_NOT_LOADED;
 	}
 
-	const uint32_t address =
-	    __scsp_sound_take(channels * SCSP_SOUND_FEED_SHORT_PART_SIZE((uint32_t)blocks, (uint32_t)samples));
+	const uint32_t address = __scsp_sound_take(channels *
+	    SCSP_SOUND_FEED_SHORT_PART_SIZE((uint32_t)blocks, (uint32_t)samples >> (pcm8b ? 1 : 0)));
 
 	if (address == 0) {
 		return SCSP_SOUND_ERROR_NO_ROOM;
@@ -300,7 +354,8 @@ scsp_sound_feed_short_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t b
 		.address = address,
 		.channels_max = channels,
 		.blocks = blocks,
-		.block_samples = samples
+		.block_samples = samples,
+		.pcm8b = pcm8b
 	};
 	// So the status of a part never opened isn't taken for a play's: no turn is 0.
 	for (uint32_t part = 0; part < channels; part++) {
@@ -310,9 +365,21 @@ scsp_sound_feed_short_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t b
 }
 
 int32_t
+scsp_sound_feed_short_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks, uint16_t samples)
+{
+	return _alloc(feed, channels, blocks, samples, false);
+}
+
+int32_t
 scsp_sound_feed_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks)
 {
 	return scsp_sound_feed_short_alloc(feed, channels, blocks, SCSP_SOUND_RING_BLOCK);
+}
+
+int32_t
+scsp_sound_feed_pcm8_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks)
+{
+	return _alloc(feed, channels, blocks, SCSP_SOUND_RING_BLOCK, true);
 }
 
 int32_t
@@ -348,6 +415,7 @@ scsp_sound_feed_open(scsp_sound_feed_t *feed, uint8_t slot, uint8_t channels)
 
 		e[E(SCSP_SOUND_E_OP)] = SCSP_SOUND_OP_FEED_OPEN;
 		e[E(SCSP_SOUND_E_SLOT)] = (uint16_t)(slot + part);
+		e[E(SCSP_SOUND_E_FLAGS)] = feed->pcm8b ? SCSP_SOUND_F_PCM8B : 0;
 		e[E(SCSP_SOUND_E_SA_HI)] = (uint16_t)(address >> ADDRESS_HI_SHIFT);
 		e[E(SCSP_SOUND_E_SA_LO)] = (uint16_t)(address & ADDRESS_LO_MASK);
 		e[E(SCSP_SOUND_E_FEED_BLOCKS)] = feed->blocks;
@@ -426,10 +494,11 @@ scsp_sound_feed_dma_wait(void)
 	}
 }
 
-uint32_t
-scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, uint32_t count)
+// scsp_sound_feed_write() and _pcm8_write(), each with its width a constant. 8-bit samples go by the CPU.
+static inline __always_inline uint32_t
+_write(scsp_sound_feed_t *feed, const void * const *samples, uint32_t count, const bool pcm8b)
 {
-	const bool dma = feed->dma && _dma_free();
+	const bool dma = !pcm8b && feed->dma && _dma_free();
 	uint32_t dma_samples = 0;
 	uint32_t xfers = 0;
 	uint32_t done = 0;
@@ -451,17 +520,31 @@ scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, u
 
 		for (uint32_t part = 0; part < feed->channels; part++) {
 			const uint32_t ring = _part_address(feed, part) + SCSP_SOUND_FEED_RING;
+			const uint32_t at = (uint32_t)feed->ring_block * feed->block_samples + feed->offset;
+			// The sample at LEA, which the slot plays into the ring's first (scsp/sound.h).
+			const bool first = (feed->ring_block == 0 && feed->offset == 0);
 
-			const uint32_t to = ring + ((uint32_t)feed->ring_block * feed->block_samples + feed->offset) * WORD_SIZE;
+			if (pcm8b) {
+				const uint8_t * const from = (const uint8_t *)samples[part] + done;
 
-			if (!dma || !_dma_add(&xfers, to, samples[part] + done, run)) {
-				_copy(to, samples[part] + done, run);
+				__scsp_sound_copy8(ring + at, from, run);
+				if (first) {
+					// Its word: the byte after it is nobody's.
+					__scsp_sound_copy8(ring + _ring_samples(feed), from, 1);
+				}
+				continue;
+			}
+
+			const int16_t * const from = (const int16_t *)samples[part] + done;
+			const uint32_t to = ring + at * WORD_SIZE;
+
+			if (!dma || !_dma_add(&xfers, to, from, run)) {
+				_copy(to, from, run);
 			} else if (part == 0) {
 				dma_samples += run;
 			}
-			if (feed->ring_block == 0 && feed->offset == 0) {
-				// The sample at LEA, which the slot plays into the ring's first (scsp/sound.h).
-				*(volatile int16_t *)SOUND_RAM(ring + _ring_samples(feed) * WORD_SIZE) = samples[part][done];
+			if (first) {
+				*(volatile int16_t *)SOUND_RAM(ring + _ring_samples(feed) * WORD_SIZE) = *from;
 			}
 		}
 		feed->silent = false;
@@ -483,6 +566,18 @@ scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, u
 		feed->dma_samples += dma_samples;
 	}
 	return done;
+}
+
+uint32_t
+scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, uint32_t count)
+{
+	return _write(feed, (const void * const *)samples, count, false);
+}
+
+uint32_t
+scsp_sound_feed_pcm8_write(scsp_sound_feed_t *feed, const int8_t * const *samples, uint32_t count)
+{
+	return _write(feed, (const void * const *)samples, count, true);
 }
 
 int32_t

@@ -6,9 +6,9 @@
  *                  it streams filled (#175), clears what the slots have played of the rings the SH-2 feeds (#17),
  *                  and plays a song's key ons and offs on the SCSP's timer A (#107). A feed whose blocks are shorter than
  *                  CA's is followed by that timer too (#1221).
- *    Version:      0.12.0
+ *    Version:      0.13.0
  *    Created:      23-11-2026
- *    Modified:     30-12-2026 (0.12.0: feeds with short blocks, #1221); 28-12-2026 (0.11.1: the streams' copy by longs, unrolled, #1136); 26-12-2026 (0.11.0: HOLD, HOLD_STREAM and START, #1064); 25-12-2026 (0.10.0: SEND, #1019); 24-12-2026 (0.9.0: a song's LOOP and ONCE events, #707; 0.8.0: CHANGE, #999); 23-12-2026
+ *    Modified:     31-12-2026 (0.13.0: feeds of 8-bit samples, #1265); 30-12-2026 (0.12.0: feeds with short blocks, #1221); 28-12-2026 (0.11.1: the streams' copy by longs, unrolled, #1136); 26-12-2026 (0.11.0: HOLD, HOLD_STREAM and START, #1064); 25-12-2026 (0.10.0: SEND, #1019); 24-12-2026 (0.9.0: a song's LOOP and ONCE events, #707; 0.8.0: CHANGE, #999); 23-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -71,6 +71,7 @@ typedef struct feed {
 	uint16_t started;		/* keyed on */
 	uint16_t ca_new;		/* CA has given 0 since the key on: what it gives now is this play's (#403) */
 	uint16_t samples;		/* samples a block: SCSP_SOUND_RING_BLOCK, or less for a short one (#1221) */
+	uint16_t pcm8b;			/* the ring's samples are bytes (#1265) */
 	/* A short block's feed, once keyed on: the slot's position is worked out from timer A (feed_clock()). Lengths
 	 * in 2^-16 of a sample of the ring. */
 	uint16_t pitch;			/* the slot's OCT and FNS as written to it (feed_rate()) */
@@ -495,16 +496,25 @@ feed_clear_step(feed_t *f)
 	if (count > STREAM_STEP)
 		count = STREAM_STEP;
 
-	volatile uint32_t *d = (volatile uint32_t *)(uintptr_t)(f->ring
-		+ 2 * ((uint32_t)f->clear * f->samples + f->clear_done));
-	for (uint16_t i = count / 2; i != 0; i--)
-		*d++ = 0;
+	const uint32_t at = (uint32_t)f->clear * f->samples + f->clear_done;
+	if (f->pcm8b) {
+		ring_zero(f->ring + at, count);
+	} else {
+		volatile uint32_t *d = (volatile uint32_t *)(uintptr_t)(f->ring + 2 * at);
+		for (uint16_t i = count / 2; i != 0; i--)
+			*d++ = 0;
+	}
 	f->clear_done += count;
 	if (f->clear_done < f->samples)
 		return;
 
-	if (f->clear == 0)
-		((volatile uint16_t *)(uintptr_t)f->ring)[(uint32_t)f->blocks * f->samples] = 0;
+	if (f->clear == 0) {
+		const uint32_t lea = (uint32_t)f->blocks * f->samples;
+		if (f->pcm8b)
+			((volatile uint8_t *)(uintptr_t)f->ring)[lea] = 0;
+		else
+			((volatile uint16_t *)(uintptr_t)f->ring)[lea] = 0;
+	}
 	f->cleared++;
 	f->status[SCSP_SOUND_FEED_S_CLEARED / 2] = f->cleared;
 	if (f->opening != 0) {
@@ -632,6 +642,7 @@ feed_open(uint16_t slot, const volatile uint16_t *entry)
 	f->status = (volatile uint16_t *)(uintptr_t)part;
 	f->blocks = blocks;
 	f->samples = samples;
+	f->pcm8b = entry[SCSP_SOUND_E_FLAGS / 2] & SCSP_SOUND_F_PCM8B;
 	f->block = 0;
 	f->entered = 0;
 	f->cleared = 0;
@@ -691,7 +702,8 @@ feed_start(uint16_t first, const volatile uint16_t *entry)
 			f->size = (uint32_t)f->samples << 16;
 			f->into = 0;
 		}
-		slot_prepare(slot, SCSP_KYONB, f->ring, SCSP_LPCTL_NORMAL << SCSP_LPCTL_SHIFT, 0,
+		slot_prepare(slot, SCSP_KYONB, f->ring,
+			(SCSP_LPCTL_NORMAL << SCSP_LPCTL_SHIFT) | (f->pcm8b ? SCSP_PCM8B : 0), 0,
 			(uint16_t)((uint32_t)f->blocks * f->samples),
 			SCSP_EG_FASTEST & SCSP_AR_MASK, SCSP_EG_FASTEST & SCSP_RR_MASK, entry[SCSP_SOUND_E_LEVEL / 2],
 			slot_pitch, entry[((slot == first) ? SCSP_SOUND_E_PAN : SCSP_SOUND_E_FEED_PAN_2) / 2]);
