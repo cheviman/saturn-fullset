@@ -13,7 +13,7 @@
 # slave's cache purged by the load (#1201), and its control. And an overlay that includes the headers of its program's
 # assets (#1217), and headers of the project's own (#1232). And overlays that define what runs before a load, which must not link (#1218),
 # or C++'s operator new or delete (#1219).
-# Version:      0.12.0
+# Version:      0.13.0
 # Created:      21-12-2026
 # Modified:     30-12-2026 (0.12.0: the project's own headers, #1232); 29-12-2026 (0.11.0: C++'s operator new and delete, #1219); 29-12-2026 (0.10.0: what an overlay can't define, #1218); 29-12-2026 (0.9.0: the headers of the program's assets, #1217); 29-12-2026 (0.8.0: the slave's purge, #1201); 29-12-2026 (0.7.0: gamemath in the overlays, #1172); 29-12-2026 (0.6.0: C or C++ and assembly, #1167); 29-12-2026 (0.5.0: a library in the overlays, #1155); 28-12-2026 (0.4.0: several regions, #1119); 26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
 # Author:       Sebastian Toyos
@@ -21,7 +21,7 @@
 # A project outside sdk/, as a game is (tests/lwram_sections is the same): SATURN_SDK is the repository's sdk/ folder.
 #   cmake -S sdk/tests/overlay -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
 #   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
-# overlay.py builds overlay_disc, overlay_high_disc, overlay_background_disc, overlay_cxx_disc, overlay_regions_disc,
+# overlay.py builds overlay_bytes_disc, overlay_bytes_control_disc, overlay_disc, overlay_high_disc, overlay_background_disc, overlay_cxx_disc, overlay_regions_disc,
 # overlay_one_region_disc, overlay_slave_disc, overlay_slave_stale_disc, overlay_lib_disc, overlay_lib_shared_disc, overlay_mixed_disc, overlay_math_disc, overlay_math_resident_disc, overlay_math_sine_disc, overlay_math_two_disc, overlay_lib_alone_bin, overlay_lib_program_bin, overlay_big_fits_bin, overlay_cxx_in_c_bin and overlay_cross_regions_bin, then each of those
 # that must not build alone.
 
@@ -59,6 +59,32 @@ saturn_add_disc(overlay_background
 	OVERLAY_REGION LOW 0x18000
 	IP_TITLE "SATURN-FULLSET OVERLAY BACKGROUND")
 target_compile_definitions(overlay_background PRIVATE OVERLAY_TEST_BACKGROUND)
+
+# The overlay's bytes brought by the program (#1267): ALPHA and BETA, their files copied, and ALPHA's packed, into files
+# of the program's own, which the build makes once the link has written them; and its control, which changes nothing
+# before the loads that must be refused.
+find_program(SATPACK satpack HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS REQUIRED)
+foreach(_program IN ITEMS overlay_bytes overlay_bytes_control)
+	saturn_add_overlay(${_program} ALPHA SOURCES alpha.c)
+	saturn_add_overlay(${_program} BETA SOURCES beta.c)
+	saturn_overlay_file(${_program} ALPHA _alpha)
+	saturn_overlay_file(${_program} BETA _beta)
+	set(_own_files "${CMAKE_CURRENT_BINARY_DIR}/${_program}.own")
+	add_custom_command(OUTPUT "${_own_files}/ALPHA.RAW" "${_own_files}/BETA.RAW" "${_own_files}/ALPHA.LZ4"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_own_files}"
+		COMMAND "${CMAKE_COMMAND}" -E copy "${_alpha}" "${_own_files}/ALPHA.RAW"
+		COMMAND "${CMAKE_COMMAND}" -E copy "${_beta}" "${_own_files}/BETA.RAW"
+		COMMAND "${SATPACK}" lz4 "${_alpha}" "${_own_files}/ALPHA.LZ4"
+		DEPENDS "${_alpha}" "${_beta}" "${SATPACK}"
+		VERBATIM)
+	saturn_add_disc(${_program}
+		SOURCES bytes_main.c
+		LIBRARIES bcl
+		FILES "${_own_files}/ALPHA.RAW" "${_own_files}/BETA.RAW" "${_own_files}/ALPHA.LZ4"
+		OVERLAY_REGION HIGH 0x1000
+		IP_TITLE "SATURN-FULLSET OVERLAY BYTES")
+endforeach()
+target_compile_definitions(overlay_bytes_control PRIVATE OVERLAY_TEST_BYTES_CONTROL)
 
 # The slave's cache purged by the load (#1201): two overlays in one region, run and read by the slave; and its control,
 # the same program without overlay_slave_purge_set().

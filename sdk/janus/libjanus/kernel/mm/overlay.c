@@ -2,10 +2,11 @@
  *    Name:         overlay.c
  *    Description:  Code overlays (#905): overlay_load() reads one of the program's overlays, <NAME>.OVL in the disc's
  *                  root, into its region and checks it against the program's own link before it can run;
- *                  overlay_load_start() and overlay_load_poll() do it in the background, with cd_read (#908).
- *    Version:      0.5.0
+ *                  overlay_load_start() and overlay_load_poll() do it in the background, with cd_read (#908); and
+ *                  overlay_load_begin() and overlay_load_end() check the bytes the program brings (#1267).
+ *    Version:      0.6.0
  *    Created:      21-12-2026
- *    Modified:     29-12-2026 (0.5.0: overlay_slave_purge_set(), #1201); 28-12-2026 (0.4.0: several regions, each with its own overlay and load, #1119); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
+ *    Modified:     31-12-2026 (0.6.0: an overlay whose bytes the program brings, #1267); 29-12-2026 (0.5.0: overlay_slave_purge_set(), #1201); 28-12-2026 (0.4.0: several regions, each with its own overlay and load, #1119); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
  *                  21-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -51,6 +52,12 @@ extern cpu_job_id_t __cpu_jobs_slave_post(const cpu_job_t *job);
 // Where the room after an overlay starts, a multiple of this from the region's start, itself 16-aligned: a cache line
 // (SH7604 hardware manual, section 8), so what the program writes there is in no line of the overlay's.
 #define REST_ALIGN			16UL
+
+// overlay_region_t's source, who writes the region in the load under way: cd_read; the program, between
+// overlay_load_begin() and its end; or nobody any more, the program's bytes all in and the poll taking their CRC.
+#define SOURCE_DISC			0
+#define SOURCE_PROGRAM			1
+#define SOURCE_WRITTEN			2
 
 // overlay_region_t's purge: the region's load isn't at the slave's purge; or its bytes are checked and the job isn't
 // posted yet; or it is.
@@ -213,9 +220,7 @@ _header_check(const uint8_t *header, uint32_t index)
 {
 	if ((overlay_file_word_get(&header[OVERLAY_FILE_OFFSET_MAGIC]) != OVERLAY_FILE_MAGIC) ||
 	    (header[OVERLAY_FILE_OFFSET_VERSION] != OVERLAY_FILE_VERSION) ||
-	    (header[OVERLAY_FILE_OFFSET_INDEX] != index) ||
-	    (header[OVERLAY_FILE_OFFSET_ZERO] != 0) ||
-	    (overlay_file_word_get(&header[OVERLAY_FILE_OFFSET_SIZE]) != _size_get(index))) {
+	    (header[OVERLAY_FILE_OFFSET_ZERO] != 0)) {
 		return OVERLAY_ERROR_HEADER;
 	}
 
@@ -223,6 +228,13 @@ _header_check(const uint8_t *header, uint32_t index)
 	if (memcmp(&header[OVERLAY_FILE_OFFSET_BUILD_ID], &__janus_build_id[OVERLAY_FILE_NOTE_ID_OFFSET],
 	    OVERLAY_FILE_BUILD_ID_SIZE) != 0) {
 		return OVERLAY_ERROR_BUILD;
+	}
+
+	// After the build's: another build's overlay has its own index and size, and says so as that (#1267), where the
+	// bytes come from the program and no file's size was looked at before.
+	if ((header[OVERLAY_FILE_OFFSET_INDEX] != index) ||
+	    (overlay_file_word_get(&header[OVERLAY_FILE_OFFSET_SIZE]) != _size_get(index))) {
+		return OVERLAY_ERROR_HEADER;
 	}
 
 	return 0;
@@ -234,7 +246,10 @@ static void
 _region_empty(overlay_region_t *region)
 {
 	if (region->loading != NULL) {
-		cd_read_cancel(&region->read);
+		// What the program writes itself is the program's to stop.
+		if (region->source == SOURCE_DISC) {
+			cd_read_cancel(&region->read);
+		}
 		region->loading = NULL;
 	}
 	// A purge already posted still runs, and does no harm: the next load posts its own, after its bytes.
@@ -282,6 +297,13 @@ _region_check(overlay_region_t *region, uint32_t index, crc_t crc, bool wait)
 	return _region_in(region, index, wait);
 }
 
+// The CRC-8 of a whole overlay in its region, its header left out.
+static crc_t
+_region_crc(const overlay_region_t *region, uint32_t size)
+{
+	return crc_calculate(&region->start[OVERLAY_FILE_HEADER_SIZE], size - OVERLAY_FILE_HEADER_SIZE);
+}
+
 // The file read into its region and checked, the program stopped meanwhile.
 static int
 _region_load(overlay_region_t *region, uint32_t index)
@@ -301,8 +323,7 @@ _region_load(overlay_region_t *region, uint32_t index)
 		return _cd_error(read);
 	}
 
-	return _region_check(region, index,
-	    crc_calculate(&region->start[OVERLAY_FILE_HEADER_SIZE], size - OVERLAY_FILE_HEADER_SIZE), true);
+	return _region_check(region, index, _region_crc(region, size), true);
 }
 
 int
@@ -356,7 +377,8 @@ overlay_load_start(const char *name, int8_t priority)
 		return 0;
 	}
 
-	if (region->loading == entry) {
+	// One the program is still writing is dropped for the read; once its bytes are all in, it is a load under way.
+	if ((region->loading == entry) && (region->source != SOURCE_PROGRAM)) {
 		return OVERLAY_BUSY;
 	}
 
@@ -387,6 +409,97 @@ overlay_load_start(const char *name, int8_t priority)
 	}
 
 	region->loading = entry;
+	region->source = SOURCE_DISC;
+	region->checked = OVERLAY_FILE_HEADER_SIZE;
+	region->crc = 0;
+
+	return OVERLAY_BUSY;
+}
+
+void *
+overlay_load_begin(const char *name, uint32_t *size)
+{
+	const uint32_t index = _index_get(name);
+
+	if (index == OVERLAY_NONE) {
+		*size = 0;
+
+		return NULL;
+	}
+
+	overlay_region_t *const region = _overlay_region_get(index);
+
+	// Emptied even with that overlay in it: the program is about to write there.
+	_region_empty(region);
+	region->loading = &__janus_overlay_table[index];
+	region->source = SOURCE_PROGRAM;
+	region->result = OVERLAY_BUSY;
+	*size = _size_get(index);
+
+	return region->start;
+}
+
+// The end of the program's own writes, for both ways of ending: the region that overlay_load_begin() left to them and
+// the overlay's index, or why there is none. A count that isn't the overlay's ends the load, as a file of another size
+// does.
+static int
+_written_end(const char *name, uint32_t bytes, overlay_region_t **region, uint32_t *index)
+{
+	*index = _index_get(name);
+
+	if (*index == OVERLAY_NONE) {
+		return OVERLAY_ERROR_UNKNOWN;
+	}
+
+	*region = _overlay_region_get(*index);
+
+	if (((*region)->loading != &__janus_overlay_table[*index]) || ((*region)->source != SOURCE_PROGRAM)) {
+		return OVERLAY_ERROR_BEGIN;
+	}
+
+	if (bytes != _size_get(*index)) {
+		(*region)->loading = NULL;
+		(*region)->result = OVERLAY_ERROR_SIZE;
+
+		return OVERLAY_ERROR_SIZE;
+	}
+
+	// Before the bytes are looked at: the program may have written them past this CPU's cache, with a DMAC or from
+	// the slave, and the cache still holds what was in the region before (SH7604 hardware manual, section 8).
+	cpu_cache_purge();
+
+	return 0;
+}
+
+int
+overlay_load_end(const char *name, uint32_t bytes)
+{
+	overlay_region_t *region;
+	uint32_t index;
+	const int written = _written_end(name, bytes, &region, &index);
+
+	if (written != 0) {
+		return written;
+	}
+
+	region->loading = NULL;
+	region->result = _region_check(region, index, _region_crc(region, bytes), true);
+
+	return region->result;
+}
+
+int
+overlay_load_end_start(const char *name, uint32_t bytes)
+{
+	overlay_region_t *region;
+	uint32_t index;
+	const int written = _written_end(name, bytes, &region, &index);
+
+	if (written != 0) {
+		return written;
+	}
+
+	region->source = SOURCE_WRITTEN;
 	region->checked = OVERLAY_FILE_HEADER_SIZE;
 	region->crc = 0;
 
@@ -418,15 +531,27 @@ overlay_region_load_poll(const char *name)
 		return ended;
 	}
 
-	// The state before the bytes: a read seen done has all of them in.
-	const cd_read_state_t state = region->read.state;
-	const uint32_t bytes = region->read.bytes;
+	if (region->source == SOURCE_PROGRAM) {
+		return OVERLAY_BUSY;
+	}
 
-	if ((state != CD_READ_STATE_QUEUED) && (state != CD_READ_STATE_READING) && (state != CD_READ_STATE_DONE)) {
-		region->result = _cd_error((int)region->read.error);
-		region->loading = NULL;
+	const uint32_t index = (uint32_t)(region->loading - __janus_overlay_table);
+	// The program's bytes are all in once it says so; a read's as it brings them.
+	bool all_in = true;
+	uint32_t bytes = _size_get(index);
 
-		return region->result;
+	if (region->source == SOURCE_DISC) {
+		// The state before the bytes: a read seen done has all of them in.
+		const cd_read_state_t state = region->read.state;
+
+		bytes = region->read.bytes;
+		all_in = (state == CD_READ_STATE_DONE);
+		if (!all_in && (state != CD_READ_STATE_QUEUED) && (state != CD_READ_STATE_READING)) {
+			region->result = _cd_error((int)region->read.error);
+			region->loading = NULL;
+
+			return region->result;
+		}
 	}
 
 	// The CRC goes behind the read, a piece a call: taken whole at the end it would stop the program for 36 ms with an
@@ -439,9 +564,7 @@ overlay_region_load_poll(const char *name)
 		region->checked += piece;
 	}
 
-	const uint32_t index = (uint32_t)(region->loading - __janus_overlay_table);
-
-	if ((state != CD_READ_STATE_DONE) || (region->checked < _size_get(index))) {
+	if (!all_in || (region->checked < _size_get(index))) {
 		return OVERLAY_BUSY;
 	}
 
