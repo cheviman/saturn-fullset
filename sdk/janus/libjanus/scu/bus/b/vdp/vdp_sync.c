@@ -228,6 +228,9 @@ static callback_t _vblank_out_callback;
 #define DMA_TABLE_ALIGN 256
 
 static scu_dma_xfer_t _dma_table[DMA_QUEUE_REQUESTS_MAX_COUNT] __aligned(DMA_TABLE_ALIGN);
+
+/* #1264. The V-blank-ins that have sent the queue (vdp_dma_sent_count_get) */
+static volatile uint32_t _dma_sent_count;
 static callback_t _dma_callbacks[DMA_QUEUE_REQUESTS_MAX_COUNT];
 static callback_list_t _dma_callback_list;
 
@@ -583,6 +586,12 @@ uint32_t
 vdp_dma_count_get(void)
 {
     return _state.dma_queue.count;
+}
+
+uint32_t
+vdp_dma_sent_count_get(void)
+{
+    return _dma_sent_count;
 }
 
 bool
@@ -1400,6 +1409,9 @@ _dma_queue_transfer(void)
     __dma_queue_transfer(dma_queue, SCU_DMA_LEVEL_QUEUE);
 
     dma_queue_clear(dma_queue);
+
+    /* #1264. After the transfer, which was waited for: what was queued is where it goes */
+    _dma_sent_count++;
 
     /* Each slot taken and cleared in one step: a vdp_dma_callback_add() of a callback of this list between a slot's
      * call and a clear of the whole list was cleared without its call (#781) */

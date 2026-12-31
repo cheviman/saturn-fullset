@@ -4,16 +4,21 @@ Name:         textures.py
 Description:  Runs libmic3d's texture set test disc (#700, sdk/tests/mic3d/textures.c; the scene and the record in
               textures.h) and checks the record: every picture drawn had its own dots in VDP1 VRAM, in its frame and
               once the next one had loaded; no frame loaded more than the cap; with the whole wall on the screen, more
-              than VRAM holds, some are drawn small and the loads stop; and the row that comes forward ends whole. Each
+              than VRAM holds, some are drawn small and the loads stop; and the row that comes forward ends whole. In the sweep
+(textures.h, #1264), wherever in the field a frame that loads ends, the frame buffer has its pictures' dots and no
+others, the loads queued are drawn small in that frame and whole in the next, and the one copied by the CPU is whole
+in its own. Each
               disc runs twice, and the two must give the same record and the same picture in every field.
-Version:      0.1.0
+Version:      0.2.0
 Created:      24-12-2026
+Modified:     31-12-2026 (0.2.0: the sweep and its control, #1264)
 Author:       Sebastian Toyos
 
 The control, mic3d_textures_control, keeps only the frame's own pictures, so its loads go over what the last list
-draws: it passes only when the record says so.
+draws: it passes only when the record says so. The order control, mic3d_textures_order_control, takes a queued load as
+there at once: it passes only when the sweep finds other dots.
 
-    py sdk/tests/mic3d/textures.py <mic3d_textures.cue> [...] [--control] [--frames N] [--out FOLDER] [emulator options]
+    py sdk/tests/mic3d/textures.py <mic3d_textures.cue> [...] [--control | --order-control] [--frames N] [--out FOLDER] [emulator options]
 """
 
 import argparse
@@ -59,10 +64,40 @@ def run_once(run, cue, h, frames, folder):
 	if w[h["TEXTURES_W_DONE"]] != h["TEXTURES_DONE"]:
 		return None, None, f"not done in {frames} frames: {w[h['TEXTURES_W_FRAMES']]} of {h['TEXTURES_FRAMES']}"
 	rows = [w[h["TEXTURES_W_ROWS"] + f * size:][:size] for f in range(h["TEXTURES_FRAMES"])]
+	start = h["TEXTURES_W_ROWS"] + h["TEXTURES_FRAMES"] * size
+	words = h["TEXTURES_SWEEP_WORDS"]
+	sweep = struct.unpack_from(f">{h['TEXTURES_SWEEP_STEPS'] * words}I", vram, h["TEXTURES_RECORD_OFFSET"] + start * 4)
+	rows += [sweep[s * words:][:words] for s in range(h["TEXTURES_SWEEP_STEPS"])]
 	return rows, hashes.read_text(encoding="utf-8") if extra else "", ""
 
 
-def check(rows, h, control):
+def sweep_check(sweep, h):
+	"""What failed in the sweep, and its line of figures."""
+	def column(name):
+		return [step[h["TEXTURES_S_" + name]] for step in sweep]
+
+	pictures = h["TEXTURES_SWEEP_PICTURES"]
+	text = (f"sweep of {len(sweep)} steps, the drawing asked for in lines {min(column('LINE'))} to {max(column('LINE'))}: "
+		f"other dots {sum(column('ALIEN'))} and then {sum(column('ALIEN_NEXT'))}, pictures missing "
+		f"{sum(column('MISSING'))} and then {sum(column('MISSING_NEXT'))}, whole {sorted(set(column('WHOLE')))} and then "
+		f"{sorted(set(column('WHOLE_NEXT')))} of {pictures}")
+	fails = []
+	for name in ("ALIEN", "MISSING", "ALIEN_NEXT", "MISSING_NEXT"):
+		bad = [s for s, value in enumerate(column(name)) if value]
+		if bad:
+			fails.append(f"sweep {name}: in steps {bad}")
+	# The one the CPU copies is there at once, and the queued ones from the next frame
+	if set(column("LOADED")) != {pictures} or set(column("WHOLE")) != {1} or set(column("WHOLE_NEXT")) != {pictures}:
+		fails.append(f"sweep: {sorted(set(column('LOADED')))} loaded, {sorted(set(column('WHOLE')))} whole at once and "
+			f"{sorted(set(column('WHOLE_NEXT')))} in the next frame, not {pictures}, 1 and {pictures}")
+	if max(column("LINE")) - min(column("LINE")) < h["TEXTURES_FIELD_LINES"] // 2:
+		fails.append("the sweep's drawings weren't asked for all over the field")
+	return fails, text
+
+
+def check(rows, h, control, order_control):
+	rows, sweep = rows[:h["TEXTURES_FRAMES"]], rows[h["TEXTURES_FRAMES"]:]
+	sweep_fails, sweep_text = sweep_check(sweep, h)
 	column = {name.removeprefix("TEXTURES_R_"): value for name, value in h.items() if name.startswith("TEXTURES_R_")}
 
 	def get(name, frame):
@@ -83,11 +118,17 @@ def check(rows, h, control):
 		f"{get('CHOICE_US', hold[-1])} us with the wall still, "
 		f"{max(get('CHOICE_US', f) for f in hold[-SETTLED:])} at most; the last list "
 		f"{rows[-1][column['HASH']]:08X}")
+	text += "; " + sweep_text
 	fails = []
+	if order_control:
+		if sum(step[h["TEXTURES_S_ALIEN"]] + step[h["TEXTURES_S_MISSING"]] for step in sweep) == 0:
+			fails.append("the control's sweep drew nothing wrong: the old order isn't seen")
+		return fails, text
 	if control:
 		if total("WRONG_LAST") == 0:
 			fails.append("the control's loads went over nothing the last list draws")
 		return fails, text
+	fails += sweep_fails
 	for name in ("WRONG", "WRONG_LAST"):
 		bad = [f for f in range(len(rows)) if get(name, f)]
 		if bad:
@@ -117,6 +158,8 @@ def main():
 	parser.add_argument("cues", nargs="+", help="the mic3d_textures discs' .cue files")
 	parser.add_argument("--control", action="store_true", 
 		help="the discs are controls: the last list's must be written over")
+	parser.add_argument("--order-control", action="store_true",
+		help="the discs are order controls: the sweep must find other dots")
 	parser.add_argument("--frames", type=int, default=FRAMES)
 	parser.add_argument("--out", metavar="FOLDER", help="run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
@@ -141,10 +184,10 @@ def main():
 				runs = list(pool.map(lambda k: run_once(run, cue, h, args.frames, folder / f"{cue.stem}-{k}"), (0, 1)))
 			fails, text = [error for _, _, error in runs if error], ""
 			if not fails:
-				fails, text = check(runs[0][0], h, args.control)
+				fails, text = check(runs[0][0], h, args.control, args.order_control)
 				if runs[0][:2] != runs[1][:2]:
 					fails.append("two runs of the disc aren't the same")
-			print(f"{'FAIL' if fails else 'ok'} {cue.stem}{' (control)' if args.control else ''}: {text}")
+			print(f"{'FAIL' if fails else 'ok'} {cue.stem}{' (control)' if args.control else ''}{' (order control)' if args.order_control else ''}: {text}")
 			for fail in fails:
 				print(f"     {fail}")
 			failed = failed or bool(fails)

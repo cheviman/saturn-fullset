@@ -3,8 +3,9 @@
 #               checked frame by frame: each list's textures read from where it says, the order they are evicted in, the
 #               cap on what a frame loads, and which give their places when a frame's don't fit. Its controls build
 #               copies of the set with one line changed, and each must be caught by its own check.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      24-12-2026
+# Modified:     31-12-2026 (0.2.0: loads that wait in the DMA queue and their controls, #1264)
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the Saturn build:
@@ -100,6 +101,16 @@ texture_set_control(forgotten random
 	"_small_use(set, t);\n\t\tentry->state = STATE_IDLE;"
 	"entry->state = STATE_IDLE;"
 	"FAIL random: texture [0-9]+ is (whole and nothing keeps it|another texture's dots)")
+# A load left in the queue is taken as there at once (#1264).
+texture_set_control(queued queued
+	"held->user = __texture_set_queue_ticket(mark);"
+	"held->user = 0; (void)mark;"
+	"FAIL queued: frame 0: texture 0 is another texture's dots")
+# And is taken as there the next time it is needed, sent or not.
+texture_set_control(sent queued
+	"if ((held->user != 0) && !__texture_set_queue_sent(held->user)) {"
+	"if (false) {"
+	"FAIL queued: frame 1: texture 0 is another texture's dots")
 # The run asked for is one texture short of room.
 texture_set_control(run settle
 	"const uint32_t bytes = _units_bytes(set->sources[texture].size);"

@@ -194,6 +194,18 @@ extern uint8_t vdp_dma_stride_get(void);
 /// uint32_t count = vdp_dma_count_get();
 /// @endcode
 extern uint32_t vdp_dma_count_get(void);
+/// @brief Returns how many times a V-blank-in has sent the queue, since the program started.
+/// @details It goes up after the transfers have ended: what was queued when it had another value is where it goes.
+/// A program that draws from what it queued asks it, or vdp_dma_count_get() for an empty queue, before drawing (#1264):
+/// vdp1_sync_render() starts the VDP1 without waiting for the queue.
+/// @return The count, which wraps at 32 bits.
+///
+/// ### Example
+/// @code{.c}
+/// extern uint32_t queued_at; // the count when the program queued a texture
+/// bool there = (vdp_dma_sent_count_get() != queued_at) || (vdp_dma_count_get() == 0);
+/// @endcode
+extern uint32_t vdp_dma_sent_count_get(void);
 
 /// @brief Adds a callback to the DMA callback list.
 /// @param callback_handler The function to call.
