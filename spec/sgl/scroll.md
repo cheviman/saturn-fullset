@@ -1,9 +1,9 @@
 <!--
 	Name:         scroll.md
 	Description:  The behavior of SGL and SBL functions, module scroll (#22)
-	Version:      0.4.0
+	Version:      0.4.1
 	Created:      28-11-2026
-	Modified:     25-12-2026
+	Modified:     31-12-2026
 	Author:       Sebastian Toyos
 -->
 # VDP2: scroll screens, rotation, color calculation, priorities
@@ -2890,7 +2890,7 @@ Measured (#934): native emulator, chevoz cad81ca2, Sega's SGL, TV_320x224: [`rec
 
 Replaces the current matrix with its inverse, as slInversMatrix does, and then changes the sign of its third row. So the matrix turns the screen to the plane instead of the plane to the screen, for slScrMatSet. The translation row is the same as slInversMatrix's.
 
-Measured (#250): native emulator, commit 31809f2a, Sega's SGL: 2000 random matrices (translations, turns about one, two or three axes, and scales in half of them), each one given to slScrMatConv and to slInversMatrix, with slGetMatrix after each. The 12 values were slInversMatrix's with the third row's three signs changed in all 2000, and the same as slInversMatrix's in none. [`records/slScrMatSet.txt`](records/slScrMatSet.txt) has 240 of its inputs and outputs. The exact arithmetic of the inverse is slInversMatrix's (math.md), which isn't reached.
+Measured (#250): native emulator, commit 31809f2a, Sega's SGL: 2000 random matrices (translations, turns about one, two or three axes, and scales in half of them), each one given to slScrMatConv and to slInversMatrix, with slGetMatrix after each. The 12 values were slInversMatrix's with the third row's three signs changed in all 2000, and the same as slInversMatrix's in none. [`records/slScrMatSet.txt`](records/slScrMatSet.txt) has 240 of its inputs and outputs. The exact arithmetic of the inverse is slInversMatrix's (math.md), and it gives those 240 (#1254).
 
 //? Not measured: a matrix with no inverse.
 

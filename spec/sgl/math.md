@@ -1,9 +1,9 @@
 <!--
 	Name:         math.md
 	Description:  The behavior of SGL and SBL functions, module math (#22)
-	Version:      0.2.0
+	Version:      0.3.0
 	Created:      28-11-2026
-	Modified:     30-11-2026
+	Modified:     31-12-2026
 	Author:       Sebastian Toyos
 -->
 # Math: matrices, vectors, angles
@@ -93,6 +93,18 @@ Every matrix element is that FIXED as a signed 32-bit word: the sine of a quarte
 Measured (#256): native emulator, the values printed through the SCI and VDP2 VRAM: for each of the 65536 angles, slUnitMatrix(CURRENT) then slRotZ(a), slRotX(a), slRotY(a), each read back with slGetMatrix; slRotZ's row 0 (cosine, sine) written to VDP2 VRAM from 0x25E40000 and read from the dump at frame 1500 (four runs of 16384 angles; the same binary with the case off leaves that VRAM zero, as the base state does). Checked in the probe, angle by angle: slRotZ's matrix is rows (c, s, 0), (-s, c, 0), (0, 0, 1), (0, 0, 0) (0 angles disagree); slRotX holds c at [1][1] and [2][2] and s, -s at [1][2], [2][1] in either order, slRotY the same at [0][0], [2][2], [0][2], [2][0], the rest of the unit matrix untouched (0 and 0 angles disagree). Samples (angle: cosine sine): 0000: 00010000 00000000, 0002: 0000FFFF 0000000C, 0004: 0000FFFF 00000019, 0006: 0000FFFF 00000025, 1554: 0000DDB8 00007FF8, 2000: 0000B503 0000B504, 3FFE: 0000000C 0000FFFF, 4000: 00000000 00010000, 4002: FFFFFFF4 0000FFFF, 8000: FFFF0000 00000000, 8002: FFFF0001 FFFFFFF4, C000: 00000000 FFFF0000, FFFE: 00010000 FFFFFFF4.
 
 //? Which of slRotX's and slRotY's off-diagonal places holds s and which -s is not read here: their round 1 records give it for 30 degrees. //? Rotations of a matrix that is not the unit one were not swept: the round 1 records give a few.
+
+## The quotient of slInversMatrix and slLookAt (#1254)
+
+Both functions divide a 64-bit dividend by a 32-bit divisor and keep 32 bits. The sections below write it q(n, d):
+
+- the quotient n / d truncated toward zero, where it fits;
+- 7FFFFFFF (n and d of the same sign, 0 counting as positive) or 80000000 (of different signs) when d is 0, or when m is 2^31 x |d| or more, m being n for a positive n and |n| - 1 for a negative one;
+- so a negative n of exactly 2^31 x |d| is not saturated and gives 80000000 with either sign of d.
+
+This is what the SH7604's division unit leaves in DVDNTL with OVFIE at 0 (SH7604 hardware manual, 10.3.3, with the edges as the console gave them in `sh2_divu` and `sh2_divu_edges`, #519), so an implementation that uses the unit has it without a test of its own.
+
+Everything else in those sections is modulo 2^32 where it is stored: a sum, a difference or a change of sign that doesn't fit 32 bits wraps, so the negative of 80000000 is 80000000. floor(x / 2^16) is the arithmetic shift of the 64-bit value.
 
 ## `slCalcPoint`
 
@@ -224,8 +236,31 @@ Measured (#256, batches m256b and m256c): slInversMatrix on 646 matrices chosen 
 - the same block with c above the diagonal, [[a, c], [0, 1]] or [[1, c], [0, a]]: trunc(-c 2^16 / a) gives 189 of 204, and in the cases it misses the new diagonal moves too (a = 5555, c = 12345 gives 0003000A where 2^32 / a is 00030003): c enters the computation of the diagonal.
 
 
-//? The exact arithmetic for a general matrix is not reached. Dead, each missing words on these batches: cofactors over the determinant with every combination of floor, truncation and rounding for the cofactors (whole or per product), the determinant (expanded along any row or column) and the quotient (or a reciprocal of the determinant); Gauss-Jordan elimination on the matrix or on its transpose, forward or backward, with or without pivoting, dividing or multiplying by a reciprocal, each step floor, truncation or rounding (m256b_inv.py, m256b_gj.py). The translation of a general matrix is not -(t times the inverse read back) either, with any of those roundings: it comes from values the result does not show. The records file is the reference.
-//? Not measured: a matrix with scaling; precision beyond these four decimals.
+The rule (#1254). The current matrix is the 3 by 3 part a, rows and columns 0 to 2, and the translation row t. The inverse is reached in three steps, k = 0, 1, 2, each one taking row k and one column, with q as in "The quotient of slInversMatrix and slLookAt" above:
+
+- **The column c of step k** is the one, among those no earlier step took, whose a[k][c] has the largest magnitude (80000000 counts as 2^31, the largest of all). Among equals it is the first in this order: the columns start as 0, 1, 2, and the one a step takes changes places with the one standing in place k (after a step 0 that took column 2, the two left are looked at as 1, 0).
+- **The step**, with p = a[k][c] and every right side the values before the step, for each row i other than k and each column j other than c:
+	- a[k][c] becomes q(2^32, p);
+	- a[k][j] becomes q(a[k][j] x 2^16, p);
+	- a[i][c] becomes -q(a[i][c] x 2^16, p);
+	- a[i][j] becomes a[i][j] - q(a[i][c] x a[k][j], p), the product whole, in 64 bits;
+	- with y = q(t[c] x 2^8, p) x 2^8, not cut to 32 bits, t[c] becomes -y and t[j] becomes t[j] - floor(y x a[k][j] / 2^16). This is where the translation loses its eight low bits, and why it can't be worked out from the inverse read back.
+- **The result**, c0, c1 and c2 being the columns the steps took: element [ck][m] of the inverse is a[k][cm], and element m of its translation row is t[cm].
+
+There is no test for a matrix without an inverse, nor for an overflow: a p of 0 goes through q as any other divisor, and the call returns with what comes out.
+
+Measured (#1254): native emulator (chevoz b705c990), Sega's SGL, each matrix loaded with slLoadMatrix and read back with slGetMatrix after the call. The rule gives the 12 words of:
+- 646 of 646 matrices of `records/slInversMatrix.txt`, and the five numbered cases above;
+- 10280 of 10280 new ones: 2 by 2 blocks, general matrices, turns about three axes with and without scales, translations along one axis, small values with equal elements, matrices with a repeated or combined row, and words up to 7FFFFFFF and 80000000. In 578 of these a divisor of 0 comes up. The last 2700 were made after the rule was fixed. 360 of them, by kind, are in [`records/slInversMatrix_general.txt`](records/slInversMatrix_general.txt);
+- 240 of 240 matrices after slScrMatConv in [`records/slScrMatSet.txt`](records/slScrMatSet.txt), with the third row's signs changed.
+
+Rules one step away miss, on the 10926 matrices of the first two lines: 80000000 taken as the smallest magnitude gives 10651, the last of equal columns 10378, the columns left always looked at from the lowest 10885, and a quotient of 0 for a divisor of 0 10348.
+
+What follows from it:
+- **[i][i] when row i and column i hold nothing else** is q(2^32, a[i][i]), that is trunc(2^32 / d), whatever the rest of the matrix is, as long as no step divides by 0: 6409 of 6409 such elements (d = 1 and 2 give 7FFFFFFF, -1 and -2 give 80000000). When a step divides by 0 it holds in 4 of 154. A matrix with an inverse can get there too, when a small a[i][j] is lost in the rounding: 00000003 0 80000001; 0 00000003 0; 0 0 00010000 gives D5555556 at [1][1].
+- the four statements above for diagonals and triangular blocks are this rule's cases, and the ones they miss are those where row k's largest element isn't the diagonal one (a = 5555, c = 12345).
+
+//? Not measured: on the console.
 
 ## `slLoadMatrix`
 
@@ -263,22 +298,35 @@ Measured (#256): native emulator, the values printed through the SCI: slPushMatr
 - slUnitMatrix(CURRENT); camera (0, 100, 0), target (0, 0, 0), angle 0: 7FFFFFFF 80000001 00000000; 00000000 00000000 FFFF0000; 7FFFFFFF 7FFFFFFF 00000000; 00000000 00000000 00640000
 - slUnitMatrix(CURRENT), slRotZ(DEGtoANG(30.0)), slTranslate(1, 2, 3); camera (0, 0, -100), target (50, 0, 0), angle 0: 0000C64F 00007275 0000727C; FFFF8008 0000DDB8 00000000; FFFF9CD8 FFFFC6C5 0000E4F9; FFD92228 FFEBE05C 005C7144
 
-Case 5 is case 0 with a rotation and a translation already in the current matrix, and gives other words: slLookAt does not replace the current matrix: its result depends on what the matrix held. //? How it combines with it is not derived.
+Case 5 is case 0 with a rotation and a translation already in the current matrix, and gives other words: slLookAt does not replace the current matrix: its result depends on what the matrix held, as the rule below says.
 Case 4 looks straight down (the camera above the target on the y axis): 7FFFFFFF 80000001 00000000; 00000000 00000000 FFFF0000; 7FFFFFFF 7FFFFFFF 00000000; 00000000 00000000 00640000: words 7FFFFFFF and 80000001 appear in rows 0 and 2.
 
 The batch below gives the arithmetic.
 
 Measured (#256, batch m256b): slLookAt on 83 views after slUnitMatrix(CURRENT): the direction varied in yaw alone, pitch alone and both, the camera moved with the direction kept, short directions, the angle alone and on a tilted view, straight up and down, and random ones; every one is in [`records/slLookAt.txt`](records/slLookAt.txt).
 
-With d = target - camera, H = floor(sqrt(dx^2 + dz^2)) and L = floor(sqrt(dx^2 + dy^2 + dz^2)) (the squares' 64-bit sum, its integer root, a 16.16 value), cy = trunc(dz 2^16 / H), sy = trunc(dx 2^16 / H), cp = trunc(H 2^16 / L), sp = trunc(dy 2^16 / L), the view is rows (cy, f(-sy sp), f(sy cp)), (0, cp, sp), (-sy, f(-cy sp), f(cy cp)), f being floor of the product / 2^16 with the sign taken before the product. With the angle a its columns are turned: M = V times the rows (c, s, 0), (-s, c, 0), (0, 0, 1) of the sine table at a >> 1, each element the floor of the 64-bit sum / 2^16. The translation row is floor(sum over i of (-camera[i]) M[i][j] / 2^16).
+The rule (#1254), which takes the place of the one #256 gave here (no turn, and a root that was one or two too high). slLookAt works on the current matrix: it turns its rows by the angle, then by the pitch, then by the yaw, and then moves its translation row. q is as in "The quotient of slInversMatrix and slLookAt" above.
 
-- angle 0, directions of a unit or more (26 views): 312 of 312 words, the translation row included;
-- with an angle: column 2 129 of 129 words, the translation 83 of 129, columns 0 and 1 200 of 258: the turn by the angle is off by one in the last bit there.
-- short directions (under a unit): 58 of 72 words; SGL's root is one or two below floor(sqrt) there (0.5, 0.25, 1 gives cy 0000E4FA: H is 73269 or 73270 where floor(sqrt) is 73271).
+- d = target - camera, three words that wrap at 32 bits.
+- **The root**: R(s) = 2 x floor(sqrt(floor(s / 4))), so it is always even, less than two below the true one. One exception, only for s of 2^62 or more: with h = floor(sqrt(floor(s / 4))) odd, it is 2 x (h - 1) when floor(s / 4) - (h - 1)^2 is 2^32 or more.
+- H = R(dx^2 + dz^2) and L = R(dx^2 + dy^2 + dz^2), the squares whole. Both are kept as signed words: from 2^31 on they are negative, as divisors and as dividends.
+- cy = q(dz x 2^16, H), ny = q(-dx x 2^16, H), cp = q(H x 2^16, L), sp = q(dy x 2^16, L). The sign goes with dx before the division, which only shows when H is 0.
+- s and c are the sine and the cosine of the table at angle >> 1 ("The sine and cosine of the rotations").
+- **The rows**, C0 to C3 being the current matrix's, each element the floor of the 64-bit sum of its products / 2^16:
+	- the angle: A0 = c C0 + s C1, A1 = c C1 + (-s) C0;
+	- the pitch: B1 = cp A1 + sp C2, B2 = cp C2 + (-sp) A1;
+	- the yaw: M0 = cy A0 + (-ny) B2, M2 = cy B2 + ny A0, and M1 = B1.
+- **The translation row**: M3[j] = C3[j] + floor(sum over i of (-camera[i]) x M[i][j] / 2^16), one 64-bit sum, the three negatives as words.
 
+Straight up or down H is 0 and nothing is special: cy and ny are q(0, 0), 7FFFFFFF, both, cp is 0 and sp is q(dy x 2^16, L), and the angle and the current matrix go in as in any other view. With the camera on the target L is 0 too, and cp and sp are 7FFFFFFF.
 
-//? Not reached: the rounding of the turn by the angle (floor, truncation or rounding of the sum, or of each product, with the sign inside or outside, all miss words), and SGL's square root for short vectors. The view straight up or down has H = 0; its words (7FFFFFFF and 80000001 among them) are in the records file.
-//? Not measured: values outside the sweep, and arguments swept together.
+Measured (#1254): native emulator (chevoz b705c990), Sega's SGL, each matrix loaded with slLoadMatrix, then slLookAt and slGetMatrix. The rule gives the 12 words of:
+- 83 of 83 views of `records/slLookAt.txt`, and the six cases above, the one after a rotation and a translation included;
+- 10200 of 10200 new ones: any angle, after the unit matrix and after others (turns, scales, any words), directions from one 65536th to past 7FFFFFFF, and words up to 7FFFFFFF and 80000000. 338 of all the views are straight up or down or have no direction, 122 of them with an angle and 172 after another matrix; 829 have a horizontal distance of 2^31 or more. 2600 were made to put the root at the step from one even number to the next, at every size from 2^16 up. The last 1300 were made after the rule was fixed. 340 of them, by kind, are in [`records/slLookAt_general.txt`](records/slLookAt_general.txt).
+
+With floor(sqrt(s)) in place of R the same steps give 7697 of the 10283.
+
+//? Not measured: on the console.
 
 ## `slMultiMatrix`
 
