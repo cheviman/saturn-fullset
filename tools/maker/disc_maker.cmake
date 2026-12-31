@@ -2,9 +2,10 @@
 # Description:  A game's disc maker (#1099), the program the player runs to finish the game's disc with files of their
 #               own, for a project built with the PC's compiler. It is one program on each system, so its sources are
 #               compiled into it.
-# Version:      0.2.1
+# Version:      0.2.2
 # Created:      27-12-2026
-# Modified:     28-12-2026 (0.2.1: SDL's own package, whose SDL3::SDL3 is an alias, #1135);
+# Modified:     31-12-2026 (0.2.2: with MSVC, an installed SDL that is MinGW's isn't taken, #1262);
+#               28-12-2026 (0.2.1: SDL's own package, whose SDL3::SDL3 is an alias, #1135);
 #               28-12-2026 (0.2.0: packed files and audio tracks of the player's, with satpack's packing, #1101);
 #               28-12-2026 (0.1.1: on Windows the maker takes paths outside the ANSI code page, #1094)
 # Author:       Sebastian Toyos
@@ -67,6 +68,17 @@ function(_disc_maker_sdl var)
 					endif()
 				endif()
 			endforeach()
+		endif()
+	endif()
+	# find_package looks beside each folder of PATH, so with MSYS2's there it finds MinGW's SDL, whose folder of headers
+	# is the MinGW C library's too: MSVC doesn't compile them (#1262). MinGW's libraries are the .a ones.
+	if(MSVC AND SDL3_DIR AND NOT DISC_MAKER_SDL_SOURCE AND NOT DISC_MAKER_FETCH_SDL)
+		cmake_path(GET SDL3_DIR PARENT_PATH lib)
+		cmake_path(GET lib PARENT_PATH lib)
+		if(EXISTS "${lib}/libSDL3.a" OR EXISTS "${lib}/libSDL3.dll.a")
+			message(STATUS "The SDL 3 of ${SDL3_DIR} is MinGW's, and the compiler is MSVC: it isn't used")
+			set(${var} "" PARENT_SCOPE)
+			return()
 		endif()
 	endif()
 	if(TARGET SDL3::SDL3-static)
