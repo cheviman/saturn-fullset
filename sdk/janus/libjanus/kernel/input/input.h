@@ -277,7 +277,7 @@ typedef struct input_text {
  * going down or up. A program whose frame lasts several fields reads in smpc_peripheral_intback_t's complete handler;
  * the call can be made there, as it touches only its state.
  *
- * Enter (both), Backspace, Tab and Escape are '\r', '\b', '\t' and 0x1B. The keypad's digits and point type with
+ * Enter (both), Backspace, Tab and Escape are ASCII's 0x0D, 0x08, 0x09 and 0x1B. The keypad's digits and point type with
  * Num Lock on, its operators always. Every other key, Delete included, gives 0: read key for those. Ctrl and Alt
  * don't change the character. Caps Lock is the one the keyboard reports (locks): it turns the letters to capitals and
  * Shift turns them back, the PC's convention (the manual only says the keyboard reports the lock).

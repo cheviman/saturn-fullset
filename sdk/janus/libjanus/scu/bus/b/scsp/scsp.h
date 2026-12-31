@@ -862,6 +862,7 @@ uint32_t scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *s
 ///
 /// ### Example
 /// @code{.c}
+/// extern scsp_sound_feed_t music; // of scsp_sound_feed_pcm8_alloc(), opened
 /// static int8_t left[256], right[256];
 /// const int8_t *chans[2] = { left, right };
 /// uint32_t taken = scsp_sound_feed_pcm8_write(&music, chans, 256);
