@@ -131,10 +131,11 @@ come on top of this (the SDK milestone's issues).
    The input sample draws a panel for each device Janus's input layer reads, on both ports and through a
    6P multitap (#36). It is checked once per case, with the input `--input` injects (`none` takes no
    `--input`): `none`, `pad`, `pad3d`, `wheel`, `mouse`, `keyboard`, `mission`, `mission6`, `md3`, `md6`,
-   `gun`, `gun2`, `tap1` and `tap2`. Each device is on port 1 in its own case, on port 2 in another (`pad`
+   `gun`, `gun2`, `tap1`, `tap2` and `typing`. Each device is on port 1 in its own case, on port 2 in another (`pad`
    has the 6-button Mega Drive pad there, `pad3d` the keyboard, `wheel` the Mission Stick, `mouse` the
    six-axis one, `keyboard` the 3-button pad, `mission` the pad, `mission6` the mouse, `md3` the wheel, `md6`
    the 3D pad, and `gun2` has the Stunner on port 2), and through a 6P multitap in `tap1` or `tap2`.
+   `typing` holds Shift and sends A in later reports (#1260): the keyboard's panel must show `A`.
    `make_expected.py` writes each case's `input-<case>.json` and `expected-<case>.json` from the manual's
    formats. The cases run on the native emulator: htmlsaturn's bus has no port 2 or multitap (#74).
 
@@ -1735,7 +1736,9 @@ come on top of this (the SDK milestone's issues).
    the words of every picture are read back from where its list says, and again once the next frame has loaded;
    `textures.py` checks that all of them were its own, the cap, that the loads stop, that the row that comes forward
    ends whole, and that two runs give the same pictures. The control keeps no picture of the last list, and its loads
-   must go over some. On the native (24-12-2026), 60 loads of 480 KB, 53 of the 96 whole at the end, none wrong.
+   must go over some. On the native (24-12-2026), 60 loads of 480 KB, 53 of the 96 whole at the end, none wrong. A sweep
+   ends the frame at 16 places of the field and looks at the dots drawn (#1264): none may be another picture's and none
+   missing. Its own control, `mic3d_textures_order_control`, draws a load whole at once, before the DMA queue is sent.
    Choosing costs the master about 1,000 cycles for a mesh with one texture, the test of whether it is in view included:
    4.7 ms for the wall's 96 with 43 that don't fit, and 0.9 ms more than the bare `texture_cache` in the benchmark's
    texture scene, whose pictures are the same (`bench.py build/sdk --scene texture --define scenes.c:BENCH_TEX_SET=1`):
@@ -1743,6 +1746,7 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/mic3d/textures.py build/sdk/tests/mic3d/mic3d_textures.cue
    py sdk/tests/mic3d/textures.py build/sdk/tests/mic3d/mic3d_textures_control.cue --control
+   py sdk/tests/mic3d/textures.py build/sdk/tests/mic3d/mic3d_textures_order_control.cue --order-control
    ```
 
    satasset puts a model in fewer VDP1 commands (#699, `saturn_add_asset`'s `OPTIMIZE`): triangles in pairs, flat quads
@@ -3367,6 +3371,18 @@ ms without an update, and the drive about 1.8 s without reading. What comes late
 sound, and is counted (`codec_stream_stats_get`). `fopen`'s reads, `fs_load()` and `cd_block_sector(s)_read()` go on
 working while it plays: the stream does them, a sector for each command, and keeps itself going. The CD's audio
 doesn't: there is one pickup.
+
+A program with no SH-2 time to decode plays the sound as samples (#1265): `saturn_pcm_file(_theme theme.wav NAME
+THEME.PCM)` and `.pcm = &codec_stream_pcm8` in the configuration; `play.level = file.level` takes back what the file was
+raised by. 32 kHz stereo of 8 bits takes 6% of the master and nothing of the slave on the native, and 62.5 KB a second of
+the drive against QOA's 26: `codec/stream.h` says what that means in seeks. `pcm_stream.py` compares the samples in sound
+RAM with the file's while another file is read; its controls loop to the wrong sample, and break the driver:
+
+```
+python3 sdk/tests/pcm_stream.py build/sdk
+python3 sdk/tests/pcm_stream.py build/sdk --control loop
+python3 sdk/tests/pcm_stream.py build/sdk --control driver
+```
 
 A program that reads its files in the background while its music plays gives the sound a buffer of its own (`.shared`,
 `.shared_sectors`, `.shared_mark`, #1224), 130 KB for 14.5 s of 22,050 Hz mono, and calls `cd_read_update()` once a
@@ -6085,7 +6101,7 @@ time for an access to the SMPC isn't measured).
 [`tests/wheel_force`](tests/wheel_force) builds the sender on the PC against a model of the adapter written from the
 document: every bit and time of a message, a fault at each of its 48 edges, a late adapter, a program that hangs, other
 devices. Its controls spoil a bit, a time and the timeout, and break the library one rule at a time.
-[`tests/wheel_force_disc.py`](tests/wheel_force_disc.py) runs the input sample's 14 cases asking for forces on both
+[`tests/wheel_force_disc.py`](tests/wheel_force_disc.py) runs the input sample's 15 cases asking for forces on both
 ports, which must give the same frames, and times the message:
 
 ```
@@ -6768,6 +6784,15 @@ that 0 the region holds no overlay: `overlay_loaded()` gives NULL, and no overla
 on either CPU. A load begun meanwhile, by either call, drops the one under way. While a sound plays from the disc
 (`codec/stream.h`) the start gives `OVERLAY_ERROR_STREAM`, as `cd_read` can't share its drive; `overlay_load()` can.
 
+A program may also bring an overlay's bytes itself (#1267). `overlay_load_begin("NAME", &size)` empties the region and
+says where `<NAME>.OVL`'s size bytes go; the program writes them by whatever means, and `overlay_load_end("NAME", size)`
+checks them as `overlay_load()` does (header, build id, CRC-8) and purges the caches, or `overlay_load_end_start()`
+leaves the CRC to `overlay_load_poll()`. `saturn_overlay_file(<program> <NAME> <variable>)` gives the file's path for an
+`add_custom_command` of the program's, whose output goes in `saturn_add_disc`'s `FILES`; nothing the program links or
+includes may be made from it. Packed, unpack it into the region with `bcl_lz4_decompress()` or
+`bcl_lzsa2_decompress()`, which write nothing past the size they are given; libbcl's LZ77, RLE, Huffman and PRS take
+none. On the native LZ4 unpacks 200 KB in 70 to 84 ms.
+
 The first load of each overlay looks for its file in the disc's root, which is blocking whichever call makes it. A
 program that loads in the background calls `overlay_files_find()` once, at its start or on a loading screen: it finds
 them all, and no load looks for one afterwards.
@@ -6906,6 +6931,10 @@ more, one dropped by `overlay_unload()` must leave no overlay in and its poll ne
 in the middle of a read of the program's own must leave that read right. Its disc damaged as
 overlay's must have the same loads refused with the same errors. On the native (US BIOS 1.01a, 26-12-2026) all of it
 holds. `//?` Not run on the console yet.
+
+overlay_bytes (#1267) brings ALPHA's bytes from files of its own, as they are, packed and by a background read, and each
+refusal: a byte changed, another build's, another overlay's, a short one. overlay_bytes_control changes nothing and must
+fail exactly the refusals.
 
 overlay_regions (#1119) has three regions: ZONES (ALPHA and BETA) and NEXT (NEAR) in high work RAM and STAGE (GAMMA and
 DELTA) in low. The overlay of one region is changed and the other's must go on from the data it had, both ways, by
@@ -7459,6 +7488,10 @@ ctest --test-dir build/state_pack -C Release --output-on-failure
 python3 sdk/tests/state_pack.py build/sdk
 python3 sdk/tests/state_pack.py build/sdk --control
 ```
+
+`input_text_update` has a PC test too ([`tests/input_text`](tests/input_text), #1260): every key number with and without
+Shift, Caps Lock and Num Lock, against a table written from the USB HID tables, and the orders a keyboard's reports can
+come in.
 
 libmenu has one too ([`tests/libmenu`](tests/libmenu), #1166): a scripted pad over a list longer than its view, and
 the rows that the row callback is given at each step, scrolling at the edges and with the lit entry in the middle, with

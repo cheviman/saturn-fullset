@@ -18988,3 +18988,23 @@ The programs are the same byte for byte on the three systems.
   to 11,456 with this one, that sees the row above and the other grids; the whole state, 28,255 to 29,143 against 17,224
   to 17,523. `save_pack` packs 196,533 bytes of records in 0.80 s on the emulator, in 53,248 bytes of work, with no whole
   state in memory.
+
+### Round n39 (#1260, #1264 to #1267, 31-12-2026)
+
+- **The keyboard's characters are the American layout's** (#1260): ST-169-R1 gives no key numbers nor legends. The numbers
+  are `input.h`'s and the characters the USB HID tables'. `//?` The Japanese layout: no source says it, so there is no
+  parameter for it. `//?` Whether a held key sends its make again or keeps it set in every report: on the console.
+- **A texture whose load is in the DMA queue is drawn small until the queue has been sent** (#1264). Holding the start of
+  the drawing for the V-blank-in instead makes every frame that loads wait 131 lines on average, about 8 ms, and up to a
+  field; the small version shows for one frame, in 8 of the 60 loads of `mic3d_textures`. What the CPU copies is there
+  at once.
+- **A stream of samples is asked for by a pointer in the configuration, reached by a weak reference** (#1265), so a program
+  of the QOA stream carries none of it. 8-bit sounds are raised to full scale and lowered by the slot's TL. On the native,
+  32 kHz stereo for a second: 1.63 M cycles of the master with 8 bits and 3.01 M with 16, against 1.92 M and 4.21 M of the
+  slave for QOA, or 6.17 M of the master alone.
+- **What `BONES_FACE_NEARER()` costs a scene with no such face** (#1266): 5 or 6 cycles for each face drawn, 0.6 % of the
+  scene.
+- **An overlay's bytes brought by the program are a begin and an end, not a callback** (#1267): the writes may then take
+  frames (a background read, an unpacking in pieces) with nothing calling back into the program. For 200 KB LZ4 is better
+  than LZ77 in size (58 % against 62) and in time (84 ms against 104), and takes the output's size, so a damaged file
+  can't write past the region.

@@ -356,16 +356,16 @@ typedef struct smpc_peripheral_keyboard {
                         /// @brief Pad B, the keyboard's X key.
                         unsigned int b_trg:1; /* X */
 
-                        /// @brief Pad R, the keyboard's E key.
-                        unsigned int r_trg:1; /* E */
+                        /// @brief Pad R, the keyboard's Q key (ST-169-R1 table 3.20, p.84).
+                        unsigned int r_trg:1; /* Q */
                         /// @brief Pad X, the keyboard's A key.
                         unsigned int x_trg:1; /* A */
                         /// @brief Pad Y, the keyboard's S key.
                         unsigned int y_trg:1; /* S */
                         /// @brief Pad Z, the keyboard's D key.
                         unsigned int z_trg:1; /* D */
-                        /// @brief Pad L, the keyboard's Q key.
-                        unsigned int l_trg:1; /* Q */
+                        /// @brief Pad L, the keyboard's E key (ST-169-R1 table 3.20, p.84).
+                        unsigned int l_trg:1; /* E */
                         /// @brief Always 0.
                         unsigned int kbt_2:1; /* Always 0 */
                         /// @brief Always 0.

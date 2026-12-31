@@ -13,6 +13,19 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **A keyboard's key as a character** (`input_text_update`, `input.h`, #1260): what a SATURN keyboard typed, following both
+  Shifts, Caps Lock and Num Lock, for the American layout, with the program's own state. Enter, Backspace, Tab and Escape are
+  their ASCII codes; a key with none gives 0.
+- **A stream of samples with nothing to decode** (`codec/stream.h`'s `pcm`, `codec_stream_pcm8` and `_pcm16`, #1265):
+  8- or 16-bit files from `satasset pcmfile` or `saturn_pcm_file()`, with the QOA stream's loops, changes, pauses and
+  shared drive, for a program whose SH-2s have no time left. `scsp_sound_feed_pcm8_alloc()` and `_pcm8_write()`
+  (`scsp.h`) feed 8-bit samples.
+- **An overlay from bytes the program brings** (`overlay_load_begin`, `overlay_load_end`, `overlay_load_end_start`,
+  `<mm/overlay.h>`, `saturn_overlay_file`, #1267): a program that keeps what a load reads together in a file of its own
+  puts the overlay there, packed or not, writes it into the region and has it checked as `overlay_load()` checks its
+  own. The build gives the overlay's file for a command of the program's to take.
+- **How many times the DMA queue has been sent** (`vdp_dma_sent_count_get`, `vdp.h`, #1264): what tells a program that a
+  load it queued has reached VDP1 VRAM.
 - **Sound priorities** (`playSoundPriority`, `GAME_SOUND_PRIORITY`, `<game2d.h>`, #1243): with every slot taken the
   sound of least priority gives way, among equals the quietest and then the oldest, a looped one only to a greater
   priority. It is keyed off first and the new one starts once it has released, so there is no click.
@@ -802,6 +815,12 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Changed
 
+- **`BONES_FACE_NEARER()` counts when a model is drawn into a scene**, as it does alone (`mic3d/bones.h`, #1266): grounds and
+  faces that cross the near side too. A program whose flagged faces were in a scene gets another picture; one that moved
+  its other faces further to make up for it takes that out.
+- **An overlay of another build is `OVERLAY_ERROR_BUILD` whatever else differs** (#1267): the build id is looked at before
+  the header's other fields, so a file wrong in both no longer gives `OVERLAY_ERROR_HEADER`.
+- **The sound driver is 160 bytes larger** (#1265), and `codec_stream_file_t` has two more fields, `bits` and `level`.
 - **`playSound` and `playSoundEx` with every slot taken** (#1243) no longer stop the program with an assert: they take
   the slot of the quietest sound that isn't looped (the oldest, among equals), or play nothing.
 - **A file's sector buffer comes from the heap** (#1220): naming `fopen()` no longer brings 16 KB of buffers into a program
@@ -1009,6 +1028,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **A texture set draws a texture's small version until its load has been sent** (`mic3d/texture_set.h`, #1264): a frame that
+  ended early in the field was drawn before the DMA queue went, with what was in the place before.
+- **`smpc/peripheral.h` had two keys the other way round**: a keyboard's Q is the pad's R and its E the pad's L. Comments
+  only.
 - **libmic3d's Gouraud depth cue leaves alone the faces it can't shade** (#1237): a shadow face came out with colour
   calculation 5, which the VDP1 prohibits, and a colour bank's was asked to shade codes that aren't RGB. Those faces,
   and the MSB ON ones, keep their mesh's mode and Gouraud table.
