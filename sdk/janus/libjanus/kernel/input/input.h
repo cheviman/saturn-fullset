@@ -1,9 +1,10 @@
 /**
  *    Name:         input.h
  *    Description:  Unified input layer for all Saturn controllers, built on the SMPC peripheral driver.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      18-11-2026
- *    Modified:     29-12-2026 (0.3.0: held buttons that repeat, input_repeat_update, #1166);
+ *    Modified:     31-12-2026 (0.4.0: a keyboard's key as a character, input_text_update, #1260);
+ *                  29-12-2026 (0.3.0: held buttons that repeat, input_repeat_update, #1166);
  *                  23-12-2026 (0.2.2: when to call input_update, #998);
  *                  18-12-2026 (0.2.1: an example for every function, #44);
  *                  25-11-2026
@@ -258,6 +259,56 @@ input_repeat_update(input_repeat_t *repeat, input_buttons_t held, uint32_t field
 
 	return held;
 }
+
+/**
+ * What input_text_update keeps of one keyboard between its reports. It is the program's: zero it.
+ */
+typedef struct input_text {
+	/** Private: the Shift keys down, left and right. */
+	uint8_t _shift;
+} input_text_t;
+
+/**
+ * Takes a keyboard's report and returns the character it types, following both Shift keys and Caps Lock.
+ *
+ * A character comes with the report that says its key went down (key_make): one for each make the keyboard sends.
+ * Call it once for each collection, that is when input_update() returned true: after a false the device still holds
+ * the last report's key and make, which would type it again, and a collection that isn't looked at can hide a Shift
+ * going down or up. A program whose frame lasts several fields reads in smpc_peripheral_intback_t's complete handler;
+ * the call can be made there, as it touches only its state.
+ *
+ * Enter (both), Backspace, Tab and Escape are '\r', '\b', '\t' and 0x1B. The keypad's digits and point type with
+ * Num Lock on, its operators always. Every other key, Delete included, gives 0: read key for those. Ctrl and Alt
+ * don't change the character. Caps Lock is the one the keyboard reports (locks): it turns the letters to capitals and
+ * Shift turns them back, the PC's convention (the manual only says the keyboard reports the lock).
+ *
+ * The keyboard is also a pad: Z, X, C, A, S, D, Q, E, Escape and the arrows set held bits (ST-169 table 3.20), so
+ * where the player writes, don't act on a keyboard's held and pressed.
+ *
+ * The layout is the American one. Which key has which number is peripheral.h's KEY_* values; the characters on each
+ * are those of the USB HID Usage Tables 1.5, chapter 10, Keyboard/Keypad Page.
+ * //? No Sega manual read gives the key numbers or what is printed on the keys (ST-169 table 3.20 gives the report
+ * only), and the Japanese keyboard's characters are not known here: not one is guessed, so there is no Japanese layout.
+ * //? Whether a held key makes again by itself, or its make stays set from report to report, isn't measured on the
+ * console.
+ *
+ * @param text The keyboard's state.
+ * @param device The keyboard, or NULL when it is gone. NULL or any other kind of device forgets the Shift keys.
+ *
+ * @return The character, or 0 when this report types none.
+ *
+ * ### Example
+ * @code{.c}
+ * static input_text_t text;
+ * if (input_update()) {
+ * 	const char character = input_text_update(&text, input_find(1, 0));
+ * 	if (character >= ' ') {
+ * 		// add it to the name; '\b' takes one out, '\r' ends
+ * 	}
+ * }
+ * @endcode
+ */
+char input_text_update(input_text_t *text, const input_device_t *device);
 
 /**
  * Initializes the input layer.

@@ -5,10 +5,12 @@
  *                  axes, the keyboard's key and locks, the mouse's movement and the Stunner's latched H/V
  *                  counters, as a grid of cells framecheck.py checks; the bit map is a plane of the 2D layer
  *                  (#122). The back screen goes white while a Stunner's trigger is held: the gun only sees a
- *                  bright screen (Stunner bulletin, "Reading Coordinates").
- *    Version:      0.2.0
+ *                  bright screen (Stunner bulletin, "Reading Coordinates"). The panel of a keyboard on port
+ *                  1 has the last character it typed too (input_text_update, #1260).
+ *    Version:      0.3.0
  *    Created:      18-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     31-12-2026 (0.3.0: the typed character, #1260);
+ *                  25-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -91,6 +93,11 @@
 #define FIELD_GUN_V_COLUMN 13
 #define FIELD_GUN_V_BITS 10
 
+// The last character typed, a keyboard's on port 1 only.
+#define FIELD_TEXT_ROW 3
+#define FIELD_TEXT_COLUMN 24
+#define FIELD_TEXT_BITS 8
+
 // A mouse movement: its sign's cell, then the magnitude's cells.
 #define MOUSE_SIGN_COLUMN 0
 #define MOUSE_BITS_COLUMN 1
@@ -141,7 +148,7 @@ draw_sign_magnitude(volatile uint16_t *bitmap, uint32_t column, uint32_t grid_ro
 
 // One device's panel, its rows from grid row panel * PANEL_PITCH.
 static void
-draw_panel(volatile uint16_t *bitmap, uint32_t panel, const input_device_t *dev)
+draw_panel(volatile uint16_t *bitmap, uint32_t panel, const input_device_t *dev, char typed)
 {
 	const uint32_t top = panel * PANEL_PITCH;
 
@@ -175,6 +182,7 @@ draw_panel(volatile uint16_t *bitmap, uint32_t panel, const input_device_t *dev)
 	draw_bits(bitmap, FIELD_GUN_LATCHED_COLUMN, top + FIELD_GUN_LATCHED_ROW, dev->gun_latched, FIELD_FLAG_BITS);
 	draw_bits(bitmap, FIELD_GUN_H_COLUMN, top + FIELD_GUN_H_ROW, dev->gun_h, FIELD_GUN_H_BITS);
 	draw_bits(bitmap, FIELD_GUN_V_COLUMN, top + FIELD_GUN_V_ROW, dev->gun_v, FIELD_GUN_V_BITS);
+	draw_bits(bitmap, FIELD_TEXT_COLUMN, top + FIELD_TEXT_ROW, (uint8_t)typed, FIELD_TEXT_BITS);
 }
 
 void
@@ -217,11 +225,22 @@ main(void)
 
 	uint16_t back_color = BACK_COLOR.raw;
 
+	// Port 1's keyboard: its Shift keys, and the last character it typed.
+	static input_text_t text;
+	char typed = 0;
+
 	while (true) {
 		// Janus issues the INTBACK at VBLANK-IN and the SMPC collects after VBLANK-OUT (ST-169, without
 		// acquisition time optimization), so each update reads the collection of the blanking before it,
 		// once per frame.
-		input_update();
+		// Only a new collection: after a false the device still has the last key and make.
+		if (input_update()) {
+			const char character = input_text_update(&text, input_find(1, 0));
+
+			if (character != 0) {
+				typed = character;
+			}
+		}
 
 		const uint8_t count = input_count();
 		bool flash = false;
@@ -229,7 +248,9 @@ main(void)
 		for (uint32_t panel = 0; panel < PANELS; panel++) {
 			const input_device_t *dev = (panel < count) ? input_get(panel) : &neutral_device;
 
-			draw_panel(bitmap, panel, dev);
+			const bool typing = (dev->kind == INPUT_KIND_KEYBOARD) && (dev->port == 1) && (dev->connector == 0);
+
+			draw_panel(bitmap, panel, dev, typing ? typed : 0);
 
 			if ((dev->kind == INPUT_KIND_GUN) && ((dev->held & INPUT_TRIGGER) != 0)) {
 				flash = true;

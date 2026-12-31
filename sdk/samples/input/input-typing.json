@@ -1,0 +1,22 @@
+[
+ {
+  "frame": 900,
+  "set": {
+   "peripheral1": "keyboard",
+   "key1": 18,
+   "key1make": true
+  }
+ },
+ {
+  "frame": 930,
+  "set": {
+   "key1": 28
+  }
+ },
+ {
+  "frame": 960,
+  "set": {
+   "key1make": false
+  }
+ }
+]
