@@ -25,6 +25,10 @@
  * A miss is followed by texture_cache_add(), which places the texture and gives the address where the program then
  * writes it (by DMA at VBLANK-IN, with sprite_vram_load(), or by CPU while the VDP1 doesn't read there).
  *
+ * A texture queued for the DMA isn't there until the next VBLANK-IN, and vdp1_sync_render() doesn't wait for it: a
+ * list the VDP1 starts before then draws what was in the place. Such a texture is drawn from the list after it
+ * (vdp_dma_sent_count_get(), vdp.h, says when), or the drawing is asked for after that VBLANK-IN.
+ *
  * The VDP1 reads a frame's textures while it draws that frame's list, which is while the program builds the next
  * one: so a texture used by one of the last kept_frames frames (the current one included) is kept, and only older
  * ones are evicted. With the usual two (the list being built, and the one the VDP1 draws), a texture whose last use

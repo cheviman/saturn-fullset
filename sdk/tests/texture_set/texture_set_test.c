@@ -6,8 +6,9 @@
  *                  the VDP1 still draws. The loads are written at once, the worst the hardware can do to the last list.
  *                  On top of that: what is evicted and in what order, the cap a frame, which textures give their places
  *                  when the frame doesn't fit, that a scene that stays the same stops loading, and a full DMA queue.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
+ *    Modified:     31-12-2026 (0.2.0: loads that wait in the DMA queue, #1264)
  *    Author:       Sebastian Toyos
  */
 
@@ -19,6 +20,7 @@
 #include <string.h>
 
 #include "mic3d/texture_set.h"
+#include "texture_set_queue.h"
 
 /* CMDSRCA's 16 bits reach 512 KB, so the region is on 512 KB for its indices to be offsets, as VDP1 VRAM is. */
 #define VRAM_SIZE 0x80000u
@@ -48,6 +50,12 @@ static bool g_needed[TEXTURES_MAX];
 static uint32_t g_loaded[TEXTURES_MAX];
 static uint32_t g_loads;
 static uint32_t g_queue;
+
+/* With g_late, a load waits in a queue of its own until vblank(), as in Janus's (#1264). */
+static bool g_late;
+static uint32_t g_sent;
+static uint32_t g_pending;
+static struct { void *dst; const void *src; uint32_t size; } g_waiting[TEXTURES_MAX];
 
 static int g_failed;
 
@@ -82,8 +90,35 @@ bool texture_set_load(void *dst, const void *src, uint32_t size) {
 		return false;
 	}
 	g_loaded[g_loads++] = (uint32_t)(((const uint8_t *)src - &g_data[0][0]) / sizeof(g_data[0]));
+	if (g_late) {
+		g_waiting[g_pending].dst = dst;
+		g_waiting[g_pending].src = src;
+		g_waiting[g_pending++].size = size;
+		return true;
+	}
 	memcpy(dst, src, size);
 	return true;
+}
+
+static void vblank(void) {
+	for (uint32_t w = 0; w < g_pending; w++) {
+		memcpy(g_waiting[w].dst, g_waiting[w].src, g_waiting[w].size);
+	}
+	g_pending = 0;
+	g_sent++;
+}
+
+/* texture_set_queue.h's, over that queue; texture_need.c has the Saturn's. */
+texture_set_queue_mark_t __texture_set_queue_mark(void) {
+	return (texture_set_queue_mark_t){ .sent = g_sent, .count = g_pending };
+}
+
+uint32_t __texture_set_queue_ticket(texture_set_queue_mark_t mark) {
+	return (g_pending > mark.count) ? ((g_sent << 1) | 1) : 0;
+}
+
+bool __texture_set_queue_sent(uint32_t ticket) {
+	return ticket != ((g_sent << 1) | 1);
 }
 
 static uint32_t width_of(uint32_t t) {
@@ -503,13 +538,49 @@ static int test_random(void) {
 	return ok("random");
 }
 
+/* Loads that wait in the queue (#1264): drawn small until they have been sent, and whole from then on. */
+static int test_queued(void) {
+	same_size_make(4);
+	if (set_make(4, 4 * SAME_BYTES, 0, 0) != 0) {
+		return failf("queued", "init says no");
+	}
+	g_late = true;
+	/* Two frames before the VBLANK-IN and two after it */
+	for (uint32_t frame = 0; frame < 4; frame++) {
+		if (frame == 2) {
+			vblank();
+		}
+		frame_start();
+		need(0, 4000);
+		need(1, 3000);
+		texture_set_frame_load(&g_set);
+		for (uint32_t t = 0; t < 2; t++) {
+			const char * const wrong = drawn_wrong(&g_list[t], t);
+			if (wrong != NULL) {
+				return failf("queued", "frame %u: texture %u is %s", frame, t, wrong);
+			}
+			if (whole_now(t) != (frame >= 2)) {
+				return failf("queued", "frame %u: texture %u is %s", frame, t, whole_now(t) ? "whole" : "small");
+			}
+		}
+		const texture_set_stats_t * const stats = texture_set_stats_get(&g_set);
+		if (stats->loaded != ((frame == 0) ? 2u : 0u) || stats->resident != ((frame >= 2) ? 2u : 0u) ||
+		    stats->small != ((frame >= 2) ? 0u : 2u)) {
+			return failf("queued", "frame %u: %u loaded, %u resident, %u small", frame, stats->loaded,
+			    stats->resident, stats->small);
+		}
+	}
+	g_late = false;
+	return ok("queued");
+}
+
 int main(int argc, char **argv) {
 	static const struct {
 		const char *name;
 		int (*run)(void);
 	} tests[] = {
 		{ "small", test_small }, { "evict", test_evict }, { "cap", test_cap }, { "take", test_take },
-		{ "settle", test_settle }, { "random", test_random }
+		{ "settle", test_settle }, { "random", test_random }, { "queued", test_queued }
 	};
 	const uintptr_t at = (uintptr_t)g_memory;
 	g_vram = &g_memory[(VRAM_SIZE - (at % VRAM_SIZE)) % VRAM_SIZE];

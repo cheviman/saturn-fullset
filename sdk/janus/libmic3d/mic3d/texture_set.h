@@ -5,8 +5,9 @@
  *                  the screen they cover, and the set loads them, the largest on the screen first and up to so many
  *                  bytes a frame, evicts what nothing uses, the oldest and smallest first, and draws what doesn't fit
  *                  with a small version of the same texture that is always there.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-12-2026
+ *    Modified:     31-12-2026 (0.1.1: a load in the DMA queue is drawn small until it has been sent, #1264)
  *    Author:       Sebastian Toyos
  *
  *    The places are liblayer2d's texture_cache (#904): a program that uses the set names both libraries, LIBRARIES
@@ -38,6 +39,11 @@
  *   for kept_frames frames first, and the change is seen then.
  * - What isn't in VRAM is drawn with its small version, TEXTURE_SET_SMALL_BYTES of it: the same faces, commands and
  *   colour mode, with the texture's dots taken 8 across. The set makes them at its start, and they stay in VRAM.
+ * - A load left in Janus's DMA queue (vdp_dma_enqueue(), which texture_set_load() uses for high work RAM and the
+ *   cartridge) reaches VRAM at the next VBLANK-IN, and vdp1_sync_render() doesn't wait for it: the texture is drawn
+ *   small in the frame that loaded it, and whole from the first texture_set_frame_load() after that VBLANK-IN that
+ *   needs it. A load made at once, as from low work RAM, is whole in its own frame. A texture that a scene needs only
+ *   for one frame is loaded ahead with texture_set_need(set, texture, 0).
  *
  * So no frame waits for a load, stops for want of VRAM, or shows another texture's dots, and texture_set_stats_get()
  * says how many textures were drawn small and why.
@@ -164,7 +170,7 @@ typedef struct texture_set_entry {
 typedef struct texture_set_stats {
 	/// The textures the frame needs.
 	uint32_t needed;
-	/// The ones that were in VRAM already.
+	/// The ones that were in VRAM already, and drawn whole.
 	uint32_t resident;
 	/// The ones loaded.
 	uint32_t loaded;
@@ -172,7 +178,8 @@ typedef struct texture_set_stats {
 	uint32_t loaded_bytes;
 	/// The ones evicted to make room.
 	uint32_t evicted;
-	/// The ones drawn small: needed, resident and loaded taken away.
+	/// The ones drawn small: those left without a place, and those whose load still waits in the DMA queue, loaded in
+	/// this frame or before it.
 	uint32_t small;
 	/// Of them, the ones left for a later frame by upload_max, or because Janus's DMA queue was full.
 	uint32_t delayed;
@@ -182,7 +189,9 @@ typedef struct texture_set_stats {
 	uint32_t bytes_used;
 } texture_set_stats_t;
 
-/// Copies a texture to VDP1 VRAM: false when it can't in this frame, and nothing is copied then.
+/// Copies a texture to VDP1 VRAM: false when it can't in this frame, and nothing is copied then. Either the dots are there
+/// when it returns, or they are in Janus's DMA queue (vdp_dma_enqueue(), vdp_dma_xfer_enqueue()), which the set sees; a
+/// copy still going in any other way would be drawn before it ends.
 typedef bool (*texture_set_load_t)(void *dst, const void *src, uint32_t size);
 
 /// What a set is made with: all the memory is the program's, and stays the set's while it is used.

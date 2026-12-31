@@ -5,8 +5,9 @@
  *                  small versions that stand for the rest. The places are liblayer2d's texture_cache (#904). It asks
  *                  nothing of libmic3d's state, so the PC builds it too (sdk/tests/texture_set); what a mesh needs is
  *                  texture_need.c's.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-12-2026
+ *    Modified:     31-12-2026 (0.1.1: a load in the DMA queue is drawn small until it has been sent, #1264)
  *    Author:       Sebastian Toyos
  */
 
@@ -14,6 +15,7 @@
 #include <stddef.h>
 
 #include "mic3d/texture_set.h"
+#include "texture_set_queue.h"
 
 // The end of a list of textures.
 #define NONE 0xFFFF
@@ -333,6 +335,8 @@ texture_set_frame_load(texture_set_t *set)
 
 	uint16_t classes[TEXTURE_SET_CLASSES];
 	uint32_t uploaded = 0;
+	// The loads of this frame that wait in the queue
+	uint32_t unsent = 0;
 	bool queue_full = false;
 	// The classes there are, from first to under end
 	uint32_t first = TEXTURE_SET_CLASSES;
@@ -368,11 +372,19 @@ texture_set_frame_load(texture_set_t *set)
 				continue;
 			}
 
-			const texture_cache_entry_t * const held = texture_cache_find(&set->cache, t, 0, 0);
+			texture_cache_entry_t * const held = texture_cache_find(&set->cache, t, 0, 0);
 
 			if (held != NULL) {
 				entries[t].state = STATE_RESIDENT;
 				entries[t].record = (uint16_t)(held - set->cache.records);
+
+				// Its place is another's dots still while its load waits in the queue: drawn small meanwhile (#1264).
+				// The cache's word of the program's holds the ticket, 0 once it is there
+				if ((held->user != 0) && !__texture_set_queue_sent(held->user)) {
+					continue;
+				}
+
+				held->user = 0;
 				_whole_use(set, t, held);
 				stats->resident++;
 			}
@@ -417,6 +429,8 @@ texture_set_frame_load(texture_set_t *set)
 				continue;
 			}
 
+			const texture_set_queue_mark_t mark = __texture_set_queue_mark();
+
 			if (!set->load(held->vram, set->sources[t].data, size)) {
 				texture_cache_remove(&set->cache, held);
 				queue_full = true;
@@ -427,7 +441,17 @@ texture_set_frame_load(texture_set_t *set)
 			entries[t].waits = 0;
 			entries[t].state = STATE_RESIDENT;
 			entries[t].record = (uint16_t)(held - set->cache.records);
-			_whole_use(set, t, held);
+
+			// One in the queue goes to VRAM at the next VBLANK-IN, and the VDP1 may start on this list before it: the
+			// list keeps the small version, and the next frame that needs it looks again (#1264)
+			held->user = __texture_set_queue_ticket(mark);
+
+			if (held->user == 0) {
+				_whole_use(set, t, held);
+			} else {
+				unsent++;
+			}
+
 			uploaded = (size < (set->upload_max - uploaded)) ? (uploaded + size) : set->upload_max;
 			stats->loaded++;
 			stats->loaded_bytes += size;
@@ -443,7 +467,7 @@ texture_set_frame_load(texture_set_t *set)
 		}
 	}
 
-	stats->small = stats->needed - stats->resident - stats->loaded;
+	stats->small = stats->needed - stats->resident - stats->loaded + unsent;
 	stats->evicted = set->cache.evictions - set->evictions;
 	stats->bytes_used = set->cache.bytes_used;
 	set->evictions = set->cache.evictions;

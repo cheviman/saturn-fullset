@@ -39,9 +39,10 @@
 #               runs of commands at one depth, and their control gives them in the other order. The instance discs
 #               (#1156) draw a list with animated models and fixed lists in it with render_meshes_post and
 #               render_meshes_xform and compare it with the four calls' own.
-# Version:      0.34.0
+# Version:      0.35.0
 # Created:      21-11-2026
-# Modified:     30-12-2026 (0.34.0: mic3d_cue_modes, the faces the depth cue leaves alone, #1237),
+# Modified:     31-12-2026 (0.35.0: mic3d_textures' sweep and its order control, #1264),
+#               30-12-2026 (0.34.0: mic3d_cue_modes, the faces the depth cue leaves alone, #1237),
 #               29-12-2026 (0.33.0: mic3d_lookat, camera_lookat alone, #1170),
 #               29-12-2026 (0.32.0: mic3d_instances, animated models and fixed lists in a list, #1156),
 #               28-12-2026 (0.31.0: mic3d_cue_colors, the depth cue from a table of colours, #1141),
@@ -662,7 +663,8 @@ target_compile_definitions(mic3d_level_control PRIVATE MIC3D_LEVEL_CONTROL=1)
 
 # libmic3d's texture sets (#700): textures.c draws a wall of pictures larger than VDP1 VRAM, and textures.py checks that
 # each one drawn had its own dots there, what each frame loaded, and that two runs are the same. The control keeps no
-# picture of the last list. ../texture_set checks the set's choices on the PC.
+# picture of the last list. ../texture_set checks the set's choices on the PC. The order control (#1264) links a copy
+# of texture_set.c that takes a load in the DMA queue as there at once, and its sweep must draw other dots.
 foreach(_disc IN ITEMS mic3d_textures mic3d_textures_control)
 	saturn_add_disc(${_disc}
 		SOURCES textures.c
@@ -671,6 +673,26 @@ foreach(_disc IN ITEMS mic3d_textures mic3d_textures_control)
 	)
 endforeach()
 target_compile_definitions(mic3d_textures_control PRIVATE MIC3D_TEXTURES_CONTROL=1)
+
+set(_set_source "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d/texture_set.c")
+set(_set_ticket "held->user = __texture_set_queue_ticket(mark);")
+file(READ "${_set_source}" _set)
+string(FIND "${_set}" "${_set_ticket}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "mic3d_textures_order_control: ${_set_source} has no '${_set_ticket}' to change")
+endif()
+string(REPLACE "${_set_ticket}"
+	"held->user = 0; (void)mark; /* mic3d_textures_order_control: the old order (CMakeLists.txt) */"
+	_set "${_set}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/texture_set_old_order.c" CONTENT "${_set}" @ONLY
+	NEWLINE_STYLE UNIX)
+saturn_add_disc(mic3d_textures_order_control
+	SOURCES textures.c "${CMAKE_CURRENT_BINARY_DIR}/texture_set_old_order.c"
+	LIBRARIES mic3d layer2d
+	IP_TITLE "SATURN-FULLSET MIC3D TEXTURES"
+)
+target_include_directories(mic3d_textures_order_control PRIVATE
+	"${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d")
 
 # libmic3d's occluders and portals (#702): hide.c draws hide.h's steps with their tests and without them, and hide.py
 # checks that the two pictures, read from the VDP1's frame buffer, are the same dot for dot. The control gives libmic3d

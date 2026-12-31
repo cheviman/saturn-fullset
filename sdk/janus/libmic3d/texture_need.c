@@ -2,9 +2,11 @@
  *    Name:         texture_need.c
  *    Description:  What a mesh needs of a texture set (#700): which textures its faces have and how much of the mesh
  *                  each covers, worked out once, and each frame how many dots that is, from the mesh's sphere at its
- *                  distance. And the copy to VDP1 VRAM a set makes unless it is told otherwise.
- *    Version:      0.1.0
+ *                  distance. And the copy to VDP1 VRAM a set makes unless it is told otherwise,
+ *                  and what the set asks of the queue that copy waits in (#1264).
+ *    Version:      0.1.1
  *    Created:      24-12-2026
+ *    Modified:     31-12-2026 (0.1.1: a load in the DMA queue is drawn small until it has been sent, #1264)
  *    Author:       Sebastian Toyos
  */
 
@@ -18,6 +20,7 @@
 #include "internal.h"
 #include "level.h"
 #include "mic3d/texture_set.h"
+#include "texture_set_queue.h"
 
 // A radius in dots stops here: a mesh that large covers more than the screen, and its square times NEED_AREA_MAX fits
 // 32 bits.
@@ -195,4 +198,36 @@ _row_rigid(const fix16_vec3_t *row)
 	}
 
 	return ((uint32_t)(fix16_vec3_dot(row, row) - (0x10000 - NEED_RIGID_SLACK)) < (2 * NEED_RIGID_SLACK));
+}
+
+texture_set_queue_mark_t
+__texture_set_queue_mark(void)
+{
+	// The count of sends first: a VBLANK-IN between the two reads is then seen as one during the load
+	const uint32_t sent = vdp_dma_sent_count_get();
+
+	return (texture_set_queue_mark_t){ .sent = sent, .count = vdp_dma_count_get() };
+}
+
+uint32_t
+__texture_set_queue_ticket(texture_set_queue_mark_t mark)
+{
+	const uint32_t count = vdp_dma_count_get();
+	const uint32_t sent = vdp_dma_sent_count_get();
+
+	// The load queued something when the queue grew. With a VBLANK-IN in between, anything left in it may be of this
+	// load: it is waited for, at worst for nothing
+	if ((sent == mark.sent) ? (count <= mark.count) : (count == 0)) {
+		return 0;
+	}
+
+	// Never 0: the low bit
+	return (sent << 1) | 1;
+}
+
+bool
+__texture_set_queue_sent(uint32_t ticket)
+{
+	// Sent since the load was queued, or with nothing left in the queue, when the VBLANK-IN came before the ticket
+	return ((((vdp_dma_sent_count_get() << 1) | 1) != ticket) || (vdp_dma_count_get() == 0));
 }

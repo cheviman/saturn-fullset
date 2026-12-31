@@ -4,8 +4,11 @@
  *                  holds, along a path that ends with all of it on the screen. After each frame the dots of every
  *                  picture drawn are read from where its list says and compared with its own, and again once the next
  *                  frame has loaded its pictures, while that list may still be drawn. textures.py checks the record.
- *    Version:      0.1.0
+ *                  Then a sweep (textures.h): wherever in the field a frame that loads ends, what the VDP1 drew must
+ *                  be its pictures' dots (#1264).
+ *    Version:      0.2.0
  *    Created:      24-12-2026
+ *    Modified:     31-12-2026 (0.2.0: the sweep of where in the field a frame that loads ends, #1264)
  *    Author:       Sebastian Toyos
  */
 
@@ -28,6 +31,10 @@
 #endif
 
 #define BACK_VRAM VDP2_VRAM_ADDR(3, 0x1FFFE)
+// The frame buffer the VDP1 draws in, at 16 bits a dot: 512 dots a row (ST-013-R3 2.2, p. 16).
+#define FRAME_BUFFER ((const volatile uint16_t *)0x25C80000UL)
+#define FRAME_ROW 512
+#define SWEEP_ROWS (TEXTURES_W_ROWS + (TEXTURES_FRAMES * TEXTURES_ROW_WORDS))
 #define RECORD ((volatile uint32_t *)(VDP2_VRAM_ADDR(0, 0) + TEXTURES_RECORD_OFFSET))
 
 #define SPRITE_PRIORITY 6
@@ -283,6 +290,125 @@ _frame_draw(uint32_t frame)
 	RECORD[TEXTURES_W_FRAMES] = frame + 1;
 }
 
+static const uint8_t _sweep_pictures[TEXTURES_SWEEP_PICTURES] = { 0, 8, 16, 24, TEXTURES_SWEEP_LOW };
+
+// VCNT is latched by reading EXTEN (ST-058-R2)
+static uint16_t
+_line_get(void)
+{
+	vdp2_tvmd_extern_latch();
+
+	return vdp2_tvmd_vcount_get();
+}
+
+// Draws the still wall's five pictures, waits for the VDP1 to end and reads the frame buffer before it is shown: every
+// other dot of every other row, which each picture covers several times. Gives VCNT when the drawing was asked for.
+static uint32_t
+_sweep_frame(volatile uint32_t *alien, volatile uint32_t *missing, volatile uint32_t *whole)
+{
+	texture_set_frame_begin(&_set);
+	for (uint32_t i = 0; i < TEXTURES_SWEEP_PICTURES; i++) {
+		const uint32_t p = _sweep_pictures[i];
+
+		(void)texture_set_mesh_need(&_set, &_meshes[p], &_needs[p], 1, &_worlds[p]);
+	}
+	texture_set_frame_load(&_set);
+
+	uint32_t whole_count = 0;
+	for (uint32_t i = 0; i < TEXTURES_SWEEP_PICTURES; i++) {
+		const uint32_t p = _sweep_pictures[i];
+
+		whole_count += (_textures[p].size == TEXTURE_SIZE(TEXTURES_SIDE, TEXTURES_SIDE));
+		render_mesh_xform(&_meshes[p], &_worlds[p]);
+	}
+	*whole = whole_count;
+
+	render_end();
+
+	const uint32_t line = _line_get();
+
+	vdp1_sync_render();
+	while (vdp1_transfer_status_get().cef == 0) {
+	}
+
+	uint32_t alien_count = 0;
+	uint32_t found = 0;
+
+	for (uint32_t y = 0; y < 224; y += 2) {
+		for (uint32_t x = 0; x < 320; x += 2) {
+			const uint32_t dot = FRAME_BUFFER[(y * FRAME_ROW) + x];
+
+			if (dot == 0) {
+				continue;
+			}
+
+			const uint32_t picture = (dot & 0x1F) | ((dot >> 6) & 0x60);
+			uint32_t i = 0;
+
+			while ((i < TEXTURES_SWEEP_PICTURES) && (_sweep_pictures[i] != picture)) {
+				i++;
+			}
+
+			if (i < TEXTURES_SWEEP_PICTURES) {
+				found |= 1UL << i;
+			} else {
+				alien_count++;
+			}
+		}
+	}
+
+	*alien = alien_count;
+	*missing = TEXTURES_SWEEP_PICTURES - (uint32_t)__builtin_popcount(found);
+
+	vdp1_sync();
+	vdp1_sync_wait();
+
+	return line;
+}
+
+static void
+_sweep(const texture_set_config_t *config)
+{
+	// All five in one frame: the path's cap is under them
+	texture_set_config_t whole_config = *config;
+	whole_config.upload_max = 0;
+
+	_frame_place(TEXTURES_PATH + TEXTURES_HOLD - 1);
+
+	for (uint32_t step = 0; step < TEXTURES_SWEEP_STEPS; step++) {
+		volatile uint32_t * const row = &RECORD[SWEEP_ROWS + (step * TEXTURES_SWEEP_WORDS)];
+
+		for (uint32_t p = 0; p < TEXTURES_COUNT; p++) {
+			_textures[p].size = TEXTURE_SIZE(TEXTURES_SIDE, TEXTURES_SIDE);
+		}
+
+		const int made = texture_set_init(&_set, &whole_config);
+
+		assert(made == 0);
+		(void)made;
+
+		volatile uint16_t * const places = (volatile uint16_t *)_set.cache.base;
+
+		for (uint32_t w = 0; w < (_set.cache.size / sizeof(uint16_t)); w++) {
+			places[w] = TEXTURES_POISON;
+		}
+
+		vdp2_tvmd_vblank_in_next_wait(1);
+
+		for (uint32_t l = 0; l < ((step * TEXTURES_FIELD_LINES) / TEXTURES_SWEEP_STEPS); l++) {
+			const uint16_t at = _line_get();
+
+			while (_line_get() == at) {
+			}
+		}
+
+		row[TEXTURES_S_LINE] = _sweep_frame(&row[TEXTURES_S_ALIEN], &row[TEXTURES_S_MISSING],
+		    &row[TEXTURES_S_WHOLE]);
+		row[TEXTURES_S_LOADED] = texture_set_stats_get(&_set)->loaded;
+		(void)_sweep_frame(&row[TEXTURES_S_ALIEN_NEXT], &row[TEXTURES_S_MISSING_NEXT], &row[TEXTURES_S_WHOLE_NEXT]);
+	}
+}
+
 void
 user_init(void)
 {
@@ -315,7 +441,7 @@ main(void)
 	vdp2_sync();
 	vdp2_sync_wait();
 
-	for (uint32_t w = 0; w < (TEXTURES_W_ROWS + (TEXTURES_FRAMES * TEXTURES_ROW_WORDS)); w++) {
+	for (uint32_t w = 0; w < (SWEEP_ROWS + (TEXTURES_SWEEP_STEPS * TEXTURES_SWEEP_WORDS)); w++) {
 		RECORD[w] = 0;
 	}
 
@@ -350,6 +476,9 @@ main(void)
 	for (uint32_t frame = 0; frame < TEXTURES_FRAMES; frame++) {
 		_frame_draw(frame);
 	}
+
+	// After the path's figures, which the screen below shows
+	_sweep(&config);
 
 	RECORD[TEXTURES_W_DONE] = TEXTURES_DONE;
 
