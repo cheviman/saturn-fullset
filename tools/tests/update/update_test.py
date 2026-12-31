@@ -4,9 +4,9 @@ Name:         update_test.py
 Description:  janus's updater (#43) on releases made here: small packages with the real janus and launcher in them,
               served from 127.0.0.1 or given as files. Nothing is downloaded from outside and no installed Janus is
               touched.
-Version:      0.1.1
+Version:      0.1.2
 Created:      24-12-2026
-Modified:     24-12-2026 (0.1.1: the zips with DOS's entries and Unix's on every system, and the disk after each)
+Modified:     31-12-2026 (0.1.2: the control of a '..' by CMake's version: 4.3 and later refuse it themselves)
 Author:       Sebastian Toyos
 
     py tools/tests/update/update_test.py <janus> <launcher> [--cmake <cmake>] [--only <words>]
@@ -17,7 +17,8 @@ Author:       Sebastian Toyos
   current works and is byte for byte what it was, and the same command then finishes. The control of that check: a
   current.txt that names a half unpacked version must fail it.
 - A package that isn't its release's, and archives whose entries leave the folder: refused before anything is
-  unpacked, and nothing else on the disk changes. The control: cmake -E tar alone does write those outside.
+  unpacked, and nothing else on the disk changes. The control: cmake -E tar alone does write those outside, up to
+  CMake 4.2; later ones refuse them too.
 - A project keeps its version, and janus migrate moves it: the renames written, the rest listed.
 
 The packages hold files of every length around a SHA-256 block's end, whose sums Python's hashlib gives.
@@ -517,6 +518,11 @@ def test_wrong(base, stages, references, url, site):
 	check(r.returncode == 1 and "cannot download" in r.stderr, f"an address with nothing: {said(r)}")
 
 
+def cmake_version():
+	r = subprocess.run([CMAKE, "--version"], capture_output=True, text=True, check=True)
+	return tuple(int(n) for n in r.stdout.split()[2].split("-")[0].split(".")[:2])
+
+
 def tar_of(entries, added=()):
 	out = io.BytesIO()
 	with tarfile.open(fileobj=out, mode="w:xz", format=tarfile.PAX_FORMAT) as t:
@@ -658,13 +664,16 @@ def test_archives(base, stages, references, url, site):
 		publish(site, NEW, plat=plat, archive=make(good))
 		r = run(janus, "update", "--url", url)
 		check(r.returncode == 0 and (home / top / "bin").is_dir(), f"{kind}, the good one: {said(r)}")
-		# The control: cmake alone writes the first case outside the folder it unpacks in.
+		# The control: cmake alone writes the first case outside the folder it unpacks in, up to 4.2. From 4.3 it refuses
+		# a '..' and an absolute path itself (its release notes), and janus's own check still covers the older ones.
 		inner = base / f"control-{plat}/a/b/c"
 		inner.mkdir(parents=True)
 		bad = base / f"control-{plat}" / ("x.tar.xz" if kind == "tar.xz" else "x.zip")
 		bad.write_bytes(make([entry(f"../../{plat}-out")]))
 		subprocess.run([CMAKE, "-E", "tar", "xf", str(bad)], cwd=inner, capture_output=True)
-		check((base / f"control-{plat}/a/{plat}-out").is_file(), f"control: cmake -E tar kept the '..' of the {kind} inside")
+		wrote = (base / f"control-{plat}/a/{plat}-out").is_file()
+		check(wrote == (cmake_version() < (4, 3)), f"control: cmake -E tar {'wrote' if wrote else 'kept'} the '..' of the "
+			f"{kind} {'outside' if wrote else 'inside'}, and its version says otherwise")
 		# And, on Linux and macOS, goes through a link its listing tells: what "a file under a link" stops. Windows has
 		# links only for who may make them, so nothing is asked of it.
 		if os.name != "nt" and kind != "zip":
