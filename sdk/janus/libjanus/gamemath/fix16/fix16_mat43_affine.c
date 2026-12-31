@@ -1,18 +1,20 @@
 /**
  *    Name:         fix16_mat43_affine.c
- *    Description:  A fix16_mat43_t's words by rows or columns, the turn about any axis, the cofactor inverse and the
- *                  look-at (#585): the rounding is fix16_mat43_affine.h's
- *    Version:      0.1.0
+ *    Description:  A fix16_mat43_t's words by rows or columns, the turn about any axis, the cofactor and elimination
+ *                  inverses and the look-at (#585, #1254): the rounding is fix16_mat43_affine.h's
+ *    Version:      0.2.0
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     31-12-2026 (0.2.0: fix16_mat43_elimination_invert, #1254)
  *    Author:       Sebastian Toyos
  *
  *    The sums are plain C over 64-bit words, kept modulo 2^64 and their bits 16 to 47 taken: the exact sum's floor
  *    by 2^16, modulo 2^32, as mac.l's (GCC makes each product a dmuls.l). The lone products are fix16_mul, the
- *    quotients fix16_div (the division unit), the roots uint64_sqrt, and m x T and the move are
- *    fix16_mat43_stack.h's: nothing here is redone. With no SH-2 instruction of its own the file builds on the PC as
- *    it is, over sdk/host's fix16_mul and fix16_div, for libsgl's checks there.
+ *    quotients fix16_div and, for a 64-bit dividend, cpu_divu_64_32_set (the division unit), the roots uint64_sqrt,
+ *    and m x T and the move are fix16_mat43_stack.h's: nothing here is redone. With no SH-2 instruction of its own the
+ *    file builds on the PC as it is, over sdk/host's fix16_mul and cpu/divu.h, for libsgl's checks there.
  */
+
+#include <cpu/divu.h>
 
 #include <gamemath/fix16/fix16_mat43_affine.h>
 #include <gamemath/fix16/fix16_mat43_stack.h>
@@ -251,6 +253,101 @@ fix16_mat43_cofactor_invert(const fix16_mat43_t *m0, fix16_mat43_t *result, fix1
 	*result = inverse;
 
 	return true;
+}
+
+/* q(n, d): the division unit's quotient of a 64-bit dividend (the header's rule). */
+static inline fix16_t
+_quotient(int64_t dividend, fix16_t divisor)
+{
+	cpu_divu_64_32_set((uint32_t)((uint64_t)dividend >> 32), (uint32_t)dividend, (uint32_t)divisor);
+
+	return (fix16_t)cpu_divu_quotient_get();
+}
+
+/* A word's magnitude, -32768.0's being the largest of all. */
+static inline uint32_t
+_magnitude(fix16_t value)
+{
+	return ((value < 0) ? (0U - (uint32_t)value) : (uint32_t)value);
+}
+
+bool
+fix16_mat43_elimination_invert(const fix16_mat43_t *m0, fix16_mat43_t *result,
+    fix16_mat43_elimination_t *elimination)
+{
+	/* The columns' layout: word 3i + j is the rotation's column i, component j, and row 3 the translation, so the
+	 * four rows take the same step. */
+	fix16_t a[FIX16_MAT43_LAYOUT_WORDS];
+	uint32_t order[FIX16_MAT33_ROWS] = { 0, 1, 2 };
+	bool invertible = true;
+
+	fix16_mat43_words_store(m0, a, FIX16_MAT43_LAYOUT_COLUMNS);
+
+	for (uint32_t k = 0; k < FIX16_MAT33_ROWS; k++) {
+		fix16_t * const row = &a[k * FIX16_MAT33_ROWS];
+		uint32_t best = k;
+
+		for (uint32_t i = k + 1; i < FIX16_MAT33_ROWS; i++) {
+			if (_magnitude(row[order[i]]) > _magnitude(row[order[best]])) {
+				best = i;
+			}
+		}
+
+		const uint32_t c = order[best];
+
+		order[best] = order[k];
+		order[k] = c;
+
+		const fix16_t pivot = row[c];
+
+		invertible = invertible && (pivot != 0);
+		if (elimination != NULL) {
+			elimination->axis[k] = c;
+			elimination->column[k].x = row[0];
+			elimination->column[k].y = row[1];
+			elimination->column[k].z = row[2];
+		}
+
+		/* The other rows first: they read row k as the step found it. */
+		for (uint32_t i = 0; i < FIX16_MAT43_LAYOUT_WORDS; i += FIX16_MAT33_ROWS) {
+			fix16_t * const other = &a[i];
+
+			if (other == row) {
+				continue;
+			}
+
+			const fix16_t taken = other[c];
+
+			other[c] = _word_negate(fix16_div(taken, pivot));
+			for (uint32_t j = 0; j < FIX16_MAT33_ROWS; j++) {
+				if (j != c) {
+					other[j] = _word_sub(other[j], _quotient((int64_t)taken * row[j], pivot));
+				}
+			}
+		}
+
+		for (uint32_t j = 0; j < FIX16_MAT33_ROWS; j++) {
+			if (j != c) {
+				row[j] = fix16_div(row[j], pivot);
+			}
+		}
+		/* 1 / pivot in fix16: 2^32 over its word. */
+		row[c] = _quotient((int64_t)1 << 32, pivot);
+	}
+
+	/* The rows and components back in the order the steps took them. */
+	fix16_t words[FIX16_MAT43_LAYOUT_WORDS];
+
+	for (uint32_t k = 0; k < FIX16_MAT33_ROWS; k++) {
+		for (uint32_t m = 0; m < FIX16_MAT33_ROWS; m++) {
+			words[(order[k] * FIX16_MAT33_ROWS) + m] = a[(k * FIX16_MAT33_ROWS) + order[m]];
+		}
+		words[FIX16_MAT43_LAYOUT_T_WORD + k] = a[FIX16_MAT43_LAYOUT_T_WORD + order[k]];
+	}
+
+	fix16_mat43_words_load(result, words, FIX16_MAT43_LAYOUT_COLUMNS);
+
+	return invertible;
 }
 
 bool

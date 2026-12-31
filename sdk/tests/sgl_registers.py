@@ -5,9 +5,10 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.11.1
+Version:      0.12.0
 Created:      28-11-2026
-Modified:     25-12-2026 (0.11.1: scroll.md's rule covers tz at 80000000H too, and says how many, #947),
+Modified:     31-12-2026 (0.12.0: slScrMatConv's 240 cases are all checked, slInversMatrix being exact, #1254),
+              25-12-2026 (0.11.1: scroll.md's rule covers tz at 80000000H too, and says how many, #947),
               25-12-2026 (0.11.0: records/scroll_ktable.txt whole, slScrMatSet with a coefficient table, and
               the broken copies scroll.md counts over it, #947),
               25-12-2026 (0.10.0: records/slScrAutoDisp_places.txt whole, each screen's data in any bank, and the
@@ -177,14 +178,13 @@ class Step:
 
 
 class Run:
-	def __init__(self, name, label, steps, count=None, says=None, setup=None, unreached=None):
+	def __init__(self, name, label, steps, count=None, says=None, setup=None):
 		self.name = name	# the function, or the file of several functions
 		self.label = label
 		self.steps = steps
 		self.count = count	# how many states spec/ says it has, and where it says so
 		self.says = says
 		self.setup = setup or []	# C before the first step, after the base state
-		self.unreached = unreached	# why a state may print UNREACHED instead of being checked, or None
 
 	def states(self):
 		return sum(step.is_state() for step in self.steps)
@@ -933,40 +933,28 @@ def matset_wrap_run(spec, name, start, text, ruled):
 
 
 def matconv_runs(spec, name, start, lines, regs, known, secs):
-	"""slScrMatConv (#250): the matrix it leaves in every "conv" case of records/slScrMatSet.txt, where libsgl's
-	slInversMatrix gives the case's inverse (the matrix after slScrMatConv with its third row's signs changed
-	back). In the others what differs is slInversMatrix's arithmetic, which math.md doesn't reach yet (#256): those
-	cases print UNREACHED and are counted, not checked."""
+	"""slScrMatConv (#250): the matrix it leaves in every "conv" case of records/slScrMatSet.txt, slInversMatrix's
+	with the third row's signs changed (math.md's rule, #1254)."""
 	cases, (width, height) = matset_cases(spec)
 	_count, conv, says = matset_counts(secs)
 	steps = []
 	for where, kind, before, after, _table in cases:
 		if kind != "conv":
 			continue
-		inverse = after[:6] + [(-w) & 0xFFFFFFFF for w in after[6:9]] + after[9:]
 		code = [f"memcpy(matrix, (FIXED[4][3]){fixed_matrix(before)}, sizeof(matrix))", "slLoadMatrix(matrix)",
-			"slInversMatrix()", "slGetMatrix(got)"]
-		check = [f"static const FIXED inverse[4][3] = {fixed_matrix(inverse)};",
-			f"static const FIXED after[4][3] = {fixed_matrix(after)};",
-			"if (memcmp(got, inverse, sizeof(got)) != 0) {",
-			'	printf("UNREACHED %d\\n", current_run);',
-			"} else {",
-			"	slLoadMatrix(matrix);",
-			"	slScrMatConv();",
-			"	slGetMatrix(got);",
-			"	checked++;",
-			"	for (int k = 0; k < 12; k++) {",
-			"		if (got[k / 3][k % 3] != after[k / 3][k % 3]) {",
-			"			fails++;",
-			'			printf("DIFF %s: element %d of the matrix is %08X where the record has %08X\\n", label, k,'
+			"slScrMatConv()", "slGetMatrix(got)"]
+		check = [f"static const FIXED after[4][3] = {fixed_matrix(after)};",
+			"checked++;",
+			"for (int k = 0; k < 12; k++) {",
+			"	if (got[k / 3][k % 3] != after[k / 3][k % 3]) {",
+			"		fails++;",
+			'		printf("DIFF %s: element %d of the matrix is %08X where the record has %08X\\n", label, k,'
 			" (unsigned)got[k / 3][k % 3], (unsigned)after[k / 3][k % 3]);",
-			"			break;",
-			"		}",
+			"		break;",
 			"	}",
 			"}"]
 		steps.append(Step(where, "conv: slScrMatConv()", code, None, check=check))
-	return Run(name, "records/slScrMatSet.txt", steps, conv, says, setup=matset_setup(width, height),
-		unreached="libsgl's slInversMatrix doesn't give the record's inverse there (#256)")
+	return Run(name, "records/slScrMatSet.txt", steps, conv, says, setup=matset_setup(width, height))
 
 
 def past_copy_runs(spec, name, start, lines, regs, known, secs):
@@ -1883,20 +1871,8 @@ def check_group(args, folder, source, regs, runs):
 	open(h, "w", encoding="utf-8").write(harness(runs, regs))
 	code, out = compile_and_run(args.cc, folder, [h, source, os.path.join(LIBSGL, "math.c"), *args.gamemath_objects])
 	done = {int(i): (int(c), int(f)) for i, c, f in re.findall(r"^RUN (\d+) (\d+) (\d+)$", out, re.M)}
-	unreached = {}
-	for i in re.findall(r"^UNREACHED (\d+)$", out, re.M):
-		unreached[int(i)] = unreached.get(int(i), 0) + 1
-	other = [line for line in out.strip().splitlines() if not line.startswith(("RUN ", "UNREACHED "))]
+	other = [line for line in out.strip().splitlines() if not line.startswith("RUN ")]
 	for index, run in enumerate(runs):
-		checked_states, fails = done.get(index, (0, 0))
-		if unreached.get(index) and not run.unreached:
-			other.append(f"{run.label}: {unreached[index]} states printed UNREACHED, which nothing allows")
-		elif run.unreached:
-			reached = checked_states + unreached.get(index, 0)
-			done[index] = (reached, fails)
-			if not checked_states:
-				other.append(f"{run.label}: none of its states could be checked")
-			print(f"     {run.name} {run.label}: {checked_states} checked, {unreached.get(index, 0)} not: {run.unreached}")
 		for step in run.steps:
 			for file, digest in step.files:
 				path = os.path.join(folder, file)

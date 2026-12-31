@@ -2,9 +2,10 @@
  *    Name:         divu.h
  *    Description:  cpu/divu.h for a build of a game's logic on the PC (#27): the SH-2's division unit in C, with the
  *                  same results, for gamemath
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     31-12-2026 (0.1.1: two negatives whose quotient is exactly 2^31 don't overflow, #519, #1254)
+ *                  21-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -32,11 +33,14 @@ cpu_divu_64_32_set(uint32_t dividendh, uint32_t dividendl, uint32_t divisor)
 	const int64_t dividend = (int64_t)(((uint64_t)dividendh << 32) | dividendl);
 	const int64_t by = (int32_t)divisor;
 
-	/* -2^63 / -1 is past int64_t, and past the quotient's 32 bits: an overflow as the rest. */
-	const int past = (by == 0) || ((by == -1) && (dividend == INT64_MIN));
-	const int64_t quotient = past ? 0 : (dividend / by);
+	/* The unit overflows when the dividend's magnitude in ones' complement (the dividend, or ~dividend when
+	 * negative) is 2^31 times the divisor's or more (10.3.3, p.293, as the console runs it, #519): so two negatives
+	 * whose quotient is exactly 2^31 don't, and give H'80000000. A divisor of 0 and -2^63 / -1 are among the
+	 * overflows. */
+	const uint64_t magnitude = (uint64_t)((dividend < 0) ? ~dividend : dividend);
+	const uint64_t divisor_magnitude = (uint64_t)((by < 0) ? -by : by);
 
-	if (past || (quotient > INT32_MAX) || (quotient < INT32_MIN)) {
+	if ((by == 0) || (magnitude >= (divisor_magnitude << 31))) {
 		/* //? A divisor of 0 overflows too (#519), to a side the manual doesn't give: the dividend's here, as the
 		 * native emulator takes it. */
 		const int negative = (dividend < 0) != (by < 0);
@@ -47,7 +51,7 @@ cpu_divu_64_32_set(uint32_t dividendh, uint32_t dividendl, uint32_t divisor)
 		return;
 	}
 
-	__host_divu_quotient = (uint32_t)(int32_t)quotient;
+	__host_divu_quotient = (uint32_t)(dividend / by);
 	__host_divu_remainder = (uint32_t)(int32_t)(dividend % by);
 }
 

@@ -1,12 +1,15 @@
 /**
  *    Name:         main.c
- *    Description:  libsgl's math module against spec/sgl/math.md (#18): each case makes the calls of one of
+ *    Description:  libsgl's math module against spec/sgl/math.md (#18) and spec/sgl/records/ (#1254): each case makes
+ *                  the calls of one of
  *                  math.md's records, from the state a program starts in, and prints what the record shows (the
  *                  matrix read back, the values returned, what was written through a pointer) over the master's
  *                  SCI; sgl_math.py reads them from --sci-out and compares them with the records.
- *    Version:      0.1.3
+ *    Version:      0.2.0
  *    Created:      28-11-2026
- *    Modified:     15-12-2026 (0.1.3: libsgl's DEGtoANG, interface.json's since #546, in place of the local copy)
+ *    Modified:     31-12-2026 (0.2.0: every record of slInversMatrix, slLookAt and slScrMatConv, from records.h, and
+ *                  their cycles, #1254)
+ *                  15-12-2026 (0.1.3: libsgl's DEGtoANG, interface.json's since #546, in place of the local copy)
  *                  08-12-2026 (0.1.2: the cost of slRotY, slTranslate and slCalcPoint, #569)
  *    Author:       Sebastian Toyos
  *
@@ -20,6 +23,9 @@
  *    src1..src3, the first slLookAt record's cam and tgt, slConvert3Dto2DFX's pos) are not here. The #256
  *    cases of slLookAt and slInversMatrix take their inputs from math.md (the cameras and targets, the
  *    matrices' "before" words); their expected words are read from it by sgl_math.py.
+ *
+ *    records.h is written by sgl_math.py from spec/sgl/records/: the cases' words in and out. Each set prints
+ *    "records <set> <cases> <exact>", and its first misses "recordmiss <set> <case> <word> <got> <want>".
  */
 
 #include <stdint.h>
@@ -28,6 +34,28 @@
 #include <janus.h>
 
 #include <sgl.h>
+
+/* The kinds of record: how main.c's _records_run sets the matrix up and what it calls. */
+#define TEST_RECORD_INVERSE		0
+#define TEST_RECORD_LOOKAT_UNIT		1
+#define TEST_RECORD_LOOKAT		2
+#define TEST_RECORD_CONVERT		3
+/* The most words a record takes in: a matrix, a camera, a target and an angle. */
+#define TEST_RECORD_IN			19
+
+typedef struct {
+	uint32_t in[TEST_RECORD_IN];
+	uint32_t out[12];
+} test_record_t;
+
+typedef struct {
+	const char *name;
+	uint32_t kind;
+	const test_record_t *records;
+	uint32_t count;
+} test_record_set_t;
+
+#include "records.h"
 
 /* toFIXED as math.md's records use it: slCalcPoint's record gives toFIXED(-0.2) as FFFFCCCD and toFIXED(0.1)
  * as 00001999, the value times 65536 cut towards zero, which C's conversion does. */
@@ -55,6 +83,12 @@
 #define TEST_COST_CALLS		's'
 /* The SH-2's interrupt mask that holds off every interrupt during a pass (SR's I3-I0 at 15). */
 #define TEST_COST_MASK		15U
+
+/* The inverse's and the look-at's passes (#1254): a call costs thousands of cycles, so fewer loops keep a pass under
+ * a wrap of the FRT. Each loop loads the matrix first; the baseline (e) only loads it. */
+#define TEST_HEAVY_ITERATIONS	64UL
+#define TEST_HEAVY_PASSES	3
+#define TEST_RECORD_MISSES_SHOWN	3
 
 static volatile ANGLE _cost_angle_step = 0x0123;
 static volatile FIXED _cost_move[TEST_POINT_VALUES] = { 0x00018000, (FIXED)0xFFFF4000, 0x00002AAA };
@@ -148,6 +182,93 @@ _cost(void)
 		printf("%08lX", (unsigned long)(uint32_t)_cost_out[i]);
 	}
 	printf("\n");
+}
+
+static void
+_records_run(const test_record_set_t *set)
+{
+	uint32_t exact = 0;
+	uint32_t shown = 0;
+
+	for (uint32_t k = 0; k < set->count; k++) {
+		const test_record_t * const record = &set->records[k];
+		FIXED in[TEST_RECORD_IN];
+		FIXED m[4][3];
+
+		for (uint32_t i = 0; i < TEST_RECORD_IN; i++) {
+			in[i] = (FIXED)record->in[i];
+		}
+		for (uint32_t i = 0; i < TEST_MATRIX_VALUES; i++) {
+			(&m[0][0])[i] = in[i];
+		}
+		if (set->kind == TEST_RECORD_LOOKAT_UNIT) {
+			slUnitMatrix(CURRENT);
+			slLookAt(&in[0], &in[3], (ANGLE)in[6]);
+		} else {
+			slLoadMatrix(m);
+			if (set->kind == TEST_RECORD_INVERSE) {
+				slInversMatrix();
+			} else if (set->kind == TEST_RECORD_LOOKAT) {
+				slLookAt(&in[TEST_MATRIX_VALUES], &in[TEST_MATRIX_VALUES + 3],
+				    (ANGLE)in[TEST_MATRIX_VALUES + 6]);
+			} else {
+				slScrMatConv();
+			}
+		}
+		slGetMatrix(m);
+
+		uint32_t misses = 0;
+
+		for (uint32_t i = 0; i < TEST_MATRIX_VALUES; i++) {
+			if ((uint32_t)(&m[0][0])[i] == record->out[i]) {
+				continue;
+			}
+			if ((misses == 0) && (shown < TEST_RECORD_MISSES_SHOWN)) {
+				printf("recordmiss %s %lu %lu %08lX %08lX\n", set->name, (unsigned long)k, (unsigned long)i,
+				    (unsigned long)(uint32_t)(&m[0][0])[i], (unsigned long)record->out[i]);
+				shown++;
+			}
+			misses++;
+		}
+		exact += (misses == 0) ? 1 : 0;
+	}
+	printf("records %s %lu %lu\n", set->name, (unsigned long)set->count, (unsigned long)exact);
+}
+
+/* The cycles of slInversMatrix (on a turned, scaled and moved matrix) and slLookAt, each over a slLoadMatrix that the
+ * baseline passes make alone. */
+static void
+_cost_heavy(void)
+{
+	static FIXED start[4][3] = {
+		{ 0x0000DDB8, 0x00000000, (FIXED)0xFFFF8008 }, { 0x00000000, 0x00018000, 0x00000000 },
+		{ 0x00007FF8, 0x00000000, 0x0000DDB8 }, { 0x000A0000, (FIXED)0xFFFC0000, 0x00030000 }
+	};
+	static FIXED camera[TEST_POINT_VALUES] = { 0x000A0000, 0x00140000, 0x001E0000 };
+	static FIXED target[TEST_POINT_VALUES] = { (FIXED)0xFFFB0000, 0x00070000, 0x00640000 };
+	static const char * const names[] = { "load", "inverse", "lookat" };
+	const uint8_t mask = cpu_intc_mask_get();
+
+	for (uint32_t which = 0; which < TEST_HEAVY_PASSES; which++) {
+		cpu_perf_t perf;
+
+		_start_state();
+		cpu_intc_mask_set(TEST_COST_MASK);
+		cpu_perf_clear(&perf);
+		cpu_perf_start(&perf);
+		for (uint32_t i = 0; i < TEST_HEAVY_ITERATIONS; i++) {
+			slLoadMatrix(start);
+			if (which == 1) {
+				slInversMatrix();
+			} else if (which == 2) {
+				slLookAt(camera, target, (ANGLE)0x1000);
+			}
+		}
+		cpu_perf_stop(&perf);
+		cpu_intc_mask_set(mask);
+		printf("heavy %s %lu %lu %u\n", names[which], (unsigned long)TEST_HEAVY_ITERATIONS,
+		    (unsigned long)cpu_perf_ticks_get(&perf), (unsigned int)perf.clock_div);
+	}
 }
 
 int
@@ -324,7 +445,12 @@ main(void)
 		_print_current(name);
 	}
 
+	for (uint32_t k = 0; k < sizeof(_record_sets) / sizeof(_record_sets[0]); k++) {
+		_records_run(&_record_sets[k]);
+	}
+
 	_cost();
+	_cost_heavy();
 
 	printf("done\n");
 

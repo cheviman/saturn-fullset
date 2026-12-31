@@ -1935,9 +1935,10 @@ extern bool slIntBackCancel(void);
  */
 extern void slIntFunction(void (*) (void));
 /**
- * Inverts the current 4×3 matrix in place. Takes no arguments. Goes to gamemath's fix16_mat43_cofactor_invert() with
- * the cofactor model FIX16_MAT43_SUM_PRODUCTS_16_16, then recomputes the translation column by SGL's own rule. When the
- * determinant is zero the function returns without changing the matrix.
+ * Inverts the current 4×3 matrix in place. Takes no arguments. Goes to gamemath's fix16_mat43_elimination_invert(),
+ * whose rotation is SGL's word for word, then works out the translation by SGL's own rule from the elimination's steps.
+ * A matrix with no inverse is not tested for: a pivot of 0 goes through the SH-2's division unit as any divisor, and
+ * the matrix holds what comes out.
  *
  * ### Example
  * @code{.c}
@@ -1945,10 +1946,8 @@ extern void slIntFunction(void (*) (void));
  * slLoadMatrix(m); slInversMatrix();
  * @endcode
  *
- * SGL exception: the translation is -(trunc(S / 2^24) << 8), where S is the exact sum of each row j of the inverse
- * times the old translation, so its low 8 bits are lost and it rounds toward zero. Gamemath's rule is floor(-S / 2^16)
- * with products floored apart. Against gamemath's, SGL's rule changes 403 words in 154 of 646 test cases, and gives
- * SGL's word in 1709 of 1938 translation words where gamemath's gives 1548.
+ * SGL exception: the translation loses its low 8 bits in every step: where gamemath's takes t / p with 16 fraction
+ * bits, SGL's takes it with 8, times 2^8. Against gamemath's, it changes 1190 words in 453 of 1006 recorded matrices.
  */
 extern void slInversMatrix(void);
 /**
@@ -2001,16 +2000,23 @@ extern void slLight(FIXED *);
  */
 extern void slLoadMatrix(FIXED (*)[3]);
 /**
- * Sets the current matrix to a view looking from a camera position toward a target, with an additional roll angle. The
- * cam argument is the camera position (three FIXED), the target argument is the look-at point (three FIXED), and the
- * angle argument is the roll ANGLE. Goes to gamemath's fix16_mat43_inplace_lookat_sincos() on the current matrix, using
- * libsgl's own sine and cosine.
+ * Turns and moves the current matrix into a view looking from a camera position toward a target, with an additional
+ * roll angle. The cam argument is the camera position (three FIXED), the target argument is the look-at point (three
+ * FIXED), and the angle argument is the roll ANGLE. The current matrix is turned by the angle, then by the pitch, then
+ * by the yaw, and moved by the camera negated: goes to gamemath's fix16_mat43_inplace_z_sincos_rotate(), _x_, _y_ and
+ * fix16_mat43_inplace_translate(), the pitch's and yaw's sines and cosines quotients of fix16_div() over the direction
+ * and its roots, the roll's libsgl's own.
  *
- * Straight up or down with angle 0 the matrix becomes SGL's view, with its overflowed yaw (SGL exception, #1254).
+ * SGL exception: the roots of the direction's squares are even, less than two under the true ones, and lower by two
+ * more for some sums of 2^62 or more; with the true root 81 of 423 recorded views differ.
+ *
+ * SGL exception: a view straight up or down, or of the camera's own point, is divided by 0 all the same and takes the
+ * division unit's 7FFFFFFF or 80000000, where gamemath's fix16_mat43_inplace_lookat_sincos() refuses.
  *
  * ### Example
  * @code{.c}
  * FIXED cam_pos[3] = { 0, 0, -0x640000 }, target_pos[3] = { 0, 0, 0 }; // from z = -100.0 to the origin
+ * slUnitMatrix(CURRENT);
  * slLookAt(cam_pos, target_pos, 0);
  * @endcode
  */

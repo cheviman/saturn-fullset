@@ -4,9 +4,10 @@
  *                  SH-2 (#585): each case of cases.h goes through gamemath's function, and the program compares its
  *                  words with every set of results fix16_mat43_affine.py worked out (the header's rule first, then
  *                  each control's) and prints how many cases each set misses over the master's SCI
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     31-12-2026 (0.2.0: the inverse by elimination and its record of steps, #1254)
+ *                  09-12-2026
  *    Author:       Sebastian Toyos
  *
  *    A case gives TEST_OUT_WORDS words: a matrix's 12 (rotation rows x, y, z, then the translation, fix16_mat43_t's
@@ -260,6 +261,36 @@ static void
 _run_invert_products(const test_case_t *tc, uint32_t *out)
 {
 	_run_invert(tc, out, FIX16_MAT43_SUM_PRODUCTS_16_16);
+}
+
+/* The inverse by elimination, written over its operand, and its return (#1254). */
+static void
+_run_eliminate(const test_case_t *tc, uint32_t *out)
+{
+	fix16_mat43_t m;
+
+	_clear(out);
+	_load(&m, tc->m);
+	out[TEST_RETURN_WORD] = fix16_mat43_elimination_invert(&m, &m, NULL) ? 1 : 0;
+	_store(out, &m);
+}
+
+/* The same steps' record: the three columns, the components taken, and the return. */
+static void
+_run_steps(const test_case_t *tc, uint32_t *out)
+{
+	fix16_mat43_t m;
+	fix16_mat43_elimination_t steps;
+
+	_clear(out);
+	_load(&m, tc->m);
+	out[TEST_RETURN_WORD] = fix16_mat43_elimination_invert(&m, &m, &steps) ? 1 : 0;
+	for (uint32_t k = 0; k < 3; k++) {
+		out[(k * 3) + 0] = (uint32_t)steps.column[k].x;
+		out[(k * 3) + 1] = (uint32_t)steps.column[k].y;
+		out[(k * 3) + 2] = (uint32_t)steps.column[k].z;
+		out[TEST_ROT_WORDS + k] = steps.axis[k];
+	}
 }
 
 /* The look-at from arg[0..2] to arg[3..5], turned by sine arg[6] and cosine arg[7], and its return. */
