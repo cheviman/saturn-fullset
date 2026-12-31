@@ -10,7 +10,7 @@ Description:  Code overlays (#905): a disc whose resident code loads three overl
               leave the others' overlays as they were (#1119). And overlays with a library of their own, the program with it too
               (#1155). And overlays of C or C++ and assembly (#1167). And overlays with libjanus's gamemath of their own (#1172). And the slave's cache purged by the load
               (#1201). And an overlay that includes the headers of its program's assets (#1217), and of the project's own (#1232). And overlays that define what runs before a load (#1218), or C++'s operator new or delete (#1219).
-Version:      0.13.0
+Version:      0.14.0
 Created:      21-12-2026
 Modified:     30-12-2026 (0.13.0: the project's own headers, #1232); 29-12-2026 (0.12.0: C++'s operator new and delete, #1219); 29-12-2026 (0.11.0: what an overlay can't define, #1218); 29-12-2026 (0.10.0: the headers of the program's assets, #1217); 29-12-2026 (0.9.0: the slave's cache purged by the load, #1201); 29-12-2026 (0.8.0: gamemath in the overlays, #1172); 29-12-2026 (0.7.0: overlays of C or C++ and assembly, #1167); 29-12-2026 (0.6.0: libraries in the overlays, #1155); 28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
 Author:       Sebastian Toyos
@@ -57,6 +57,12 @@ overlay_load() checks before it calls the overlay loaded. sdk/tests/overlay buil
   the background, where the other's runs in every frame; NEAR calls ALPHA, of another region; and what an overlay leaves
   of its region is the program's, which no load writes. The control is overlay_one_region, the same program with the
   four in one region: the checks that need two in must fail, each of them.
+- overlay_bytes (#1267): the program brings ALPHA's bytes with overlay_load_begin() and overlay_load_end(), from files
+  of its own that the build makes of ALPHA.OVL, as it is and packed in LZ4, and by a background read: each time the
+  region must hold what overlay_load() leaves there and ALPHA give the same. A byte changed, another build's, another
+  overlay's and a short count must each be refused with its error, with the CRC taken at the end and by the poll; ends
+  with nothing begun change nothing; bytes written past the cache are read right; and the slave's purge still comes. The
+  control is overlay_bytes_control, which changes nothing before the refusals: those checks, and no other, must fail.
 - overlay_slave (#1201): SLAVEA and SLAVEB in one region, where each's function, table and variable are where the
   other's are, run and read by the slave, with overlay_slave_purge_set(true). The slave must get the overlay in after a
   load, a background one, one with the slave busy (the load waits for its job), one whose poll finds the slave waiting
@@ -156,6 +162,14 @@ BACKGROUND_CHECKS = ("files_found",) + CHECKS + ("loaded_delta", "delta_1", "del
 	"block_fields", "dropped", "unload_drops", "own_read")
 BACKGROUND_LOADS = LOADS + [("DELTA", 0)]
 BACKGROUND_DAMAGED_CHECKS = ("files_found",) + DAMAGED_CHECKS
+# overlay_bytes' (#1267): the program brings ALPHA's bytes; and what its control, which changes nothing before the loads
+# that must be refused, fails.
+BYTES_CHECKS = ("disc", "files", "begin", "raw", "end_again", "begin_loaded", "lz4", "end_start", "start_waits",
+	"background", "byte",
+	"build", "magic", "other", "short", "bg_byte", "bg_build", "unknown", "dropped", "unloaded", "start_over",
+	"past_cache", "slave", "slave_poll")
+BYTES_CONTROL_FAILS = ("byte", "build", "magic", "other", "short", "bg_byte", "bg_build")
+BYTES_LOADS = [("ALPHA", 0)] * 4
 # overlay_slave's (#1201), and what its control, without the slave's purge, must fail: the slave keeps what it had.
 SLAVE_CHECKS = ("same_place", "a_code", "a_data", "purge_jobs", "b_code", "b_data", "kept_no_job", "bg_code", "bg_data",
 	"busy_waited", "busy_code", "busy_data", "held_busy", "held_code", "held_data", "out_code", "out_data", "written",
@@ -594,6 +608,19 @@ def damage(out, base, n):
 	return True
 
 
+def check_bytes(out, nm):
+	"""overlay_bytes' own files (#1267): the ones the build made from the overlays' of its own link, and in the disc."""
+	n = "overlay_bytes"
+	for name in ("ALPHA", "BETA"):
+		made = (out / f"{n}.overlays" / f"{name}.OVL").read_bytes()
+		copy = out / f"{n}.cd" / f"{name}.RAW"
+		if not copy.is_file() or copy.read_bytes() != made:
+			print(f"FAIL {n}: the disc's {name}.RAW isn't the {name}.OVL the build wrote")
+			return False
+	print(f"PASS {n}: the program's own files hold the overlays of its own link")
+	return True
+
+
 def check_run(run, name, cue, base, want_loads, want_checks, frames, want_fails=(), values=None):
 	"""Run the disc and compare its loads and checks; returns whether they are right. want_fails are a control's: the
 	checks that must fail, and no other. values, if given, gets each check's value."""
@@ -681,7 +708,8 @@ def main():
 				"overlay_background_disc", "overlay_cxx_disc", "overlay_big_fits_bin", "overlay_cxx_in_c_bin",
 				"overlay_regions_disc", "overlay_one_region_disc", "overlay_slave_disc", "overlay_slave_stale_disc",
 				"overlay_cross_regions_bin", "overlay_start_ok_bin", "overlay_operator_ok_bin", "overlay_lib_disc",
-				"overlay_lib_shared_disc", "overlay_lib_alone_bin", "overlay_lib_program_bin", "overlay_mixed_disc", *(f"{n}_disc" for n in MATH_DISCS)]):
+				"overlay_lib_shared_disc", "overlay_lib_alone_bin", "overlay_lib_program_bin", "overlay_mixed_disc",
+				"overlay_bytes_disc", "overlay_bytes_control_disc", *(f"{n}_disc" for n in MATH_DISCS)]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
 				print(buildlog.command_failure(cmd, r))
@@ -711,6 +739,7 @@ def main():
 		ok = check_regions(out, nm) and ok
 		ok = check_libraries(out, nm) and ok
 		ok = check_math(out, nm) and ok
+		ok = check_bytes(out, nm) and ok
 
 		# 5. The discs on the native.
 		discs = [("overlay", out / "overlay.cue", LOADS, CHECKS, FRAMES),
@@ -733,6 +762,10 @@ def main():
 		ok = check_run(run, "overlay_lib", out / "overlay_lib.cue", base, LIB_LOADS, LIB_CHECKS, FRAMES) and ok
 		ok = check_run(run, "overlay_lib_shared", out / "overlay_lib_shared.cue", base, LIB_LOADS, LIB_CHECKS, FRAMES,
 			LIB_SHARED_FAILS) and ok
+		ok = check_run(run, "overlay_bytes", out / "overlay_bytes.cue", base, BYTES_LOADS, BYTES_CHECKS,
+			BACKGROUND_FRAMES) and ok
+		ok = check_run(run, "overlay_bytes_control", out / "overlay_bytes_control.cue", base, BYTES_LOADS, BYTES_CHECKS,
+			BACKGROUND_FRAMES, BYTES_CONTROL_FAILS) and ok
 		ok = check_run(run, "overlay_slave", out / "overlay_slave.cue", base, SLAVE_LOADS, SLAVE_CHECKS,
 			BACKGROUND_FRAMES) and ok
 		ok = check_run(run, "overlay_slave_stale", out / "overlay_slave_stale.cue", base, SLAVE_LOADS, SLAVE_CHECKS,

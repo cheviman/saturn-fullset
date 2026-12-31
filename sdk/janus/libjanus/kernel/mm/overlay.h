@@ -3,9 +3,9 @@
  *    Description:  Code overlays (#905): a program's code split into a resident part and overlays that take turns in
  *                  one region of memory, or in several (#1119), each a file of the disc that overlay_load() reads into
  *                  its region, or overlay_load_start() while the program goes on (#908).
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      21-12-2026
- *    Modified:     29-12-2026 (0.7.0: C++'s operator new and delete, #1219); 29-12-2026 (0.6.0: what an overlay can't define, #1218); 29-12-2026 (0.5.0: the load purges the slave's cache too when asked, #1201); 29-12-2026 (0.4.1: an overlay's libraries, #1155); 28-12-2026 (0.4.0: several regions, the room after an overlay and an overlay's size, #1119); 26-12-2026 (0.3.1: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
+ *    Modified:     31-12-2026 (0.8.0: an overlay whose bytes the program brings, #1267); 29-12-2026 (0.7.0: C++'s operator new and delete, #1219); 29-12-2026 (0.6.0: what an overlay can't define, #1218); 29-12-2026 (0.5.0: the load purges the slave's cache too when asked, #1201); 29-12-2026 (0.4.1: an overlay's libraries, #1155); 28-12-2026 (0.4.0: several regions, the room after an overlay and an overlay's size, #1119); 26-12-2026 (0.3.1: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
  *                  21-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -14,8 +14,8 @@
 #define _JANUS_KERNEL_MM_OVERLAY_H_
 
 /// @file
-/// @brief Code overlays: overlay_load() reads one of the program's overlays from the disc into the overlays' region, and
-/// overlay_load_start() does it in the background.
+/// @brief Code overlays: overlay_load() reads one of the program's overlays from the disc into the overlays' region,
+/// overlay_load_start() does it in the background, and overlay_load_begin() takes the bytes the program brings.
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -56,6 +56,31 @@ __BEGIN_DECLS
 // looks for it on the disc, some sectors read one at a time with the program waiting, so a program that can't stop
 // calls overlay_files_find() once, at its start or on a loading screen. The files' places are kept from then on: a
 // program that has the disc changed for another finds its overlays refused by their build id, not read.
+//
+// The program may bring an overlay's bytes itself (#1267), from a file of its own where it keeps what a load reads
+// together, packed or not: overlay_load_begin("<NAME>", &size) empties the region and says where its size bytes go, the
+// program writes the file <NAME>.OVL's bytes there by whatever means, and overlay_load_end("<NAME>", size) checks them as
+// overlay_load() does its own, and purges the caches. Until that returns 0 the region holds no overlay. A begin and an
+// end around the program's writes, and not a function of the program's that the load calls for the bytes: the writes may
+// then take as many frames as they need, a read in the background (cd-block/read.h) or an unpacking cut in pieces, with
+// nothing calling back into the program to ask for more. Such a program ends with overlay_load_end_start() instead,
+// which leaves the CRC to overlay_load_poll().
+//
+// The build gives that file: saturn_overlay_file(<program> <NAME> <variable>) is its path, for an add_custom_command of
+// the program's own that DEPENDS on it and whose output goes in saturn_add_disc's FILES. It is written after the
+// program's link, so nothing the program links or includes may be made from it, its own file's table of places included:
+// the build would stop on the cycle. So the program reads that table from the disc, and its file is outside what the
+// build id is made of. saturn.cmake has the example.
+//
+// The bytes packed: the program unpacks into the region, with libbcl (saturn_add_disc's LIBRARIES bcl).
+// bcl_lz4_decompress() and bcl_lzsa2_decompress() take the output's size and write nothing past it, which the region
+// needs: the CRC is looked at after the bytes are written. bcl_lz_decompress() (LZ77), bcl_rle_decompress(),
+// bcl_huffman_decompress() and bcl_prs_decompress() take no such size, and a damaged stream would write past the
+// overlay, past the region's end too. `satpack lz4 <NAME>.OVL <out>` packs one (tools/README.md).
+//
+// What unpacking costs, measured on the native for 204,832 bytes of a program's code and data, the packed bytes in high
+// work RAM and in low (31-12-2026): LZ4, 117,799 bytes packed, 70 and 84 ms; LZ77, 126,486, 90 and 104 ms; LZSA2,
+// 105,483, 115 and 127 ms. A 2x drive reads the bytes LZ4 saves in 290 ms. //? None of it on the console.
 //
 // A program may have several regions (#1119), in either work RAM, each with its size and its own overlays, as a game whose
 // levels' code goes in high work RAM and a stage's in low: OVERLAY_REGION ZONES HIGH 0x18000 STAGE LOW 0x18000 on
@@ -144,6 +169,9 @@ __BEGIN_DECLS
 #define OVERLAY_ERROR_UNLOADED		(-0x307)
 /// @brief The program has no region of that name (overlay_region_load_poll(), overlay_region_unload()).
 #define OVERLAY_ERROR_REGION		(-0x308)
+/// @brief overlay_load_end()'s and overlay_load_end_start()'s: no overlay_load_begin() of that overlay is waiting for
+/// its end, or a later load or unload of its region dropped it.
+#define OVERLAY_ERROR_BEGIN		(-0x309)
 
 /// @brief The load in the background is under way: what overlay_load_start() gives for one it has begun, and
 /// overlay_load_poll() until it ends. The one value above 0.
@@ -172,7 +200,8 @@ typedef struct overlay_region {
 	uint8_t *end;
 	/// @brief The overlay in it, or NULL.
 	const overlay_entry_t *loaded;
-	/// @brief The overlay of the load in the background, or NULL with none under way.
+	/// @brief The overlay of the load under way, in the background or between overlay_load_begin() and its end, or
+	/// NULL with none.
 	const overlay_entry_t *loading;
 	/// @brief That load's bytes whose CRC is taken, from the region's start.
 	uint32_t checked;
@@ -187,6 +216,8 @@ typedef struct overlay_region {
 	uint8_t purge;
 	/// @brief The purge's job, once posted (cpu_job_id_t).
 	int32_t purge_job;
+	/// @brief Who writes the region in the load under way: cd_read, the program, or nobody any more.
+	uint8_t source;
 } overlay_region_t;
 
 /// @brief Reads one of the program's overlays from the disc into its region, and checks it.
@@ -307,12 +338,115 @@ extern int overlay_files_find(void);
 /// @endcode
 extern int overlay_load_start(const char *name, int8_t priority);
 
-/// @brief Whether the load overlay_load_start() began has ended, and how.
+/// @brief Empties an overlay's region for the program to write the overlay's bytes in it itself (#1267).
+/// @chip none: nothing is read or written; a load in the background of the same region is taken back (cd_read_cancel()).
+/// @details The bytes are those of `<name>.OVL` as the build made it, header and all: size of them, at the pointer
+/// returned, 16-aligned, by the CPU, a DMAC, a background read (cd-block/read.h) or the slave. From here until
+/// overlay_load_end(), or the poll after overlay_load_end_start(), gives 0, the region holds no overlay: overlay_loaded()
+/// gives NULL, no overlay's code may be called or be running, on either CPU, and overlay_load_poll() gives OVERLAY_BUSY.
+/// An overlay already in the region is emptied out of it all the same. The program writes size bytes and no more: what
+/// follows the overlay in the region may be its own memory, and past the region's end is the heap or what comes after.
+/// A later load or unload of the region, by any call, drops this one, and the program's writes there are the program's
+/// to stop before it: a read of its own into the region is cancelled (cd_read_cancel()) first. The master's, as the
+/// loads.
+/// @param name The overlay's name, as saturn_add_overlay gave it.
+/// @param size Where the overlay's bytes, its header included, are written: overlay_size_get()'s, 0 when there is none.
+/// @return Where the bytes go, the region's start; NULL when the program has no overlay of that name, which changes
+///  nothing.
+///
+/// ### Example
+/// @code{.c}
+/// // LIBRARIES bcl
+/// #include <bcl.h>
+///
+/// extern const uint8_t level_packed[]; // the program's own file's part with ZONE1.OVL packed by `satpack lz4`
+/// extern uint32_t level_packed_size;
+/// extern void zone_run(void);          // the overlay's
+///
+/// uint32_t size;
+/// void *const region = overlay_load_begin("ZONE1", &size);
+///
+/// if (region != NULL) {
+/// 	const int32_t written = bcl_lz4_decompress(level_packed, region, level_packed_size, size);
+///
+/// 	if (overlay_load_end("ZONE1", (uint32_t)written) == 0) {
+/// 		zone_run();
+/// 	}
+/// }
+/// @endcode
+extern void *overlay_load_begin(const char *name, uint32_t *size);
+
+/// @brief Checks the bytes the program wrote for overlay_load_begin() and, if they are the overlay, loads it.
+/// @chip none; the slave SH-2 too with overlay_slave_purge_set().
+/// @details overlay_load()'s checks, by the same code: the header (magic, version, index, size), the link's build id and
+/// the CRC-8 of the rest; then the calling CPU's cache purged, and the slave's if asked, waiting for it. The cache is
+/// purged before the bytes are looked at too, so they may have been written past it. An error leaves the region holding
+/// no overlay. The checks are with the program waiting, 65 ms for an overlay of 200 KB on the native, nearly all
+/// the CRC (overlay_load_end_start() takes it in pieces). //? On the console.
+/// @param name The overlay's name, the one given to overlay_load_begin().
+/// @param bytes The bytes the program wrote: any count but the overlay's size is OVERLAY_ERROR_SIZE, so what a
+///  decompressor returns can be passed as it is, its -1 too.
+/// @return 0 when the overlay is in the region; OVERLAY_ERROR_UNKNOWN or OVERLAY_ERROR_BEGIN, which change nothing;
+///  OVERLAY_ERROR_SIZE, OVERLAY_ERROR_HEADER, OVERLAY_ERROR_BUILD or OVERLAY_ERROR_CRC.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint8_t level_beta[];   // the program's own file's part with BETA.OVL as it is
+///
+/// uint32_t size;
+/// void *const region = overlay_load_begin("BETA", &size);
+///
+/// memcpy(region, level_beta, size);
+/// if (overlay_load_end("BETA", size) != 0) {
+/// 	// The program's file is not of this build, or was damaged: the overlay's own file.
+/// 	(void)overlay_load("BETA");
+/// }
+/// @endcode
+extern int overlay_load_end(const char *name, uint32_t bytes);
+
+/// @brief overlay_load_end() in the background: overlay_load_poll() takes the CRC in pieces and ends the load.
+/// @chip none, as overlay_load_poll().
+/// @details For a program that drew frames while it wrote the bytes: it then polls as after overlay_load_start(), once a
+/// frame or more often, 6 KB of CRC a call, and overlay_region_load_poll() for a region that isn't the first. The bytes
+/// are all in when this is called: the program writes no more in the region.
+/// @param name The overlay's name, the one given to overlay_load_begin().
+/// @param bytes The bytes the program wrote, as overlay_load_end()'s.
+/// An overlay_load_start() of the same overlay meanwhile lets the check go on; one the program hasn't ended yet, between
+/// overlay_load_begin() and here, it drops for its own read.
+/// @return OVERLAY_BUSY when the check is under way; or overlay_load_end()'s OVERLAY_ERROR_UNKNOWN,
+///  OVERLAY_ERROR_BEGIN or OVERLAY_ERROR_SIZE.
+///
+/// ### Example
+/// @code{.c}
+/// // The overlay from the program's own file, read in the background into the region.
+/// extern fad_t level_fad;
+/// extern uint32_t level_overlay_offset;
+///
+/// static cd_read_t read;
+/// uint32_t size;
+///
+/// read.fad = level_fad;
+/// read.offset = level_overlay_offset;
+/// read.buffer = overlay_load_begin("ZONE2", &size);
+/// read.length = size;
+/// read.priority = CD_READ_PRIORITY_NORMAL;
+/// cd_read_start(&read);
+///
+/// // Each frame: cd_read_update() and cd_read_idle() as for any read, until read.state is CD_READ_STATE_DONE.
+/// int zone = overlay_load_end_start("ZONE2", read.bytes);
+///
+/// // Each frame from here on, until it isn't OVERLAY_BUSY.
+/// zone = overlay_load_poll();
+/// @endcode
+extern int overlay_load_end_start(const char *name, uint32_t bytes);
+
+/// @brief Whether the load overlay_load_start() or overlay_load_end_start() began has ended, and how.
 /// @chip none: it takes the CRC-8 of the bytes that have come, 6 KB of them a call at most, and once they are all in
 /// checks the header and purges the calling CPU's cache; the slave SH-2 too with overlay_slave_purge_set(), whose job
 /// it posts and asks after without waiting for it.
 /// @details Called once a frame until it gives something else than OVERLAY_BUSY. The checks are overlay_load()'s, and so
-/// is what an error leaves: no overlay in the region.
+/// is what an error leaves: no overlay in the region. Between overlay_load_begin() and its end there is nothing to do
+/// here, and it gives OVERLAY_BUSY.
 /// @return OVERLAY_BUSY while the load is under way; 0 once the overlay is in the region; OVERLAY_ERROR_HEADER,
 ///  OVERLAY_ERROR_BUILD or OVERLAY_ERROR_CRC; or a negative CD block status, CD_BLOCK_ERROR_TIMEOUT among them. With no
 ///  load under way, how the last one ended, overlay_load()'s too, and 0 before the first; OVERLAY_ERROR_UNLOADED if
