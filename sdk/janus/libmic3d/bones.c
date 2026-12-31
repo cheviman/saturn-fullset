@@ -3,9 +3,9 @@
  *    Description:  A model of bones turned as it is drawn, alone, as VDP1 commands in the program's memory (#1162): what
  *                  mic3d/bones.h states of the turns, the poses, a model's build and a loose quad's or sprite's (#1190);
  *                  bones_scene.c has the scene
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     31-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Taken from a port of the author's, where it drew the characters at 60 pictures a second, and made general: the
@@ -292,8 +292,7 @@ _faces_sort(const sorting_t *s, const bones_camera_t *camera, const bones_pose_t
 		}
 
 		const int32_t shade = _shade_get(base, darkest, bones[f->bone].light, n, area >= 0);
-		// Four times the dots nearer that its flags say, which are twice there
-		const int32_t nearer = (f->flags & BONES_FACE_NEARER(~0)) << (1 + DOT_SHIFT);
+		const int32_t nearer = _nearer_get(f);
 		const int32_t mean = a->z + b->z + c->z + d->z;
 		int16_t * const chains = (mean > split) ? chains_behind : chains_first;
 		int32_t depth = (mean - middle - nearer) >> shift;
@@ -427,8 +426,7 @@ bones_model_linked_build(const bones_room_t *room, vdp1_cmdt_t *cmdts, const bon
 		}
 
 		const int32_t shade = _shade_get(base, darkest, bones[f->bone].light, n, area >= 0);
-		int32_t depth = ((a->z + b->z + c->z + d->z) - middle - ((f->flags & BONES_FACE_NEARER(~0)) << (1 + DOT_SHIFT))) >>
-		    shift;
+		int32_t depth = ((a->z + b->z + c->z + d->z) - middle - _nearer_get(f)) >> shift;
 
 		if (depth < 0) {
 			depth = 0;

@@ -5,9 +5,9 @@ Description:  mic3d/bones.h (#1162) on the PC against this script's own arithmet
               says and not from a run, and on a console's program against the PC's. mic3d_bones/figure.c makes a figure of 19
               boxes and a ground, and draws them in each way there is; host.c prints them. mic3d_bones/loose.c compares a loose quad
               and sprite with a model of one face, and quads of points projected once with a model of one bone (#1190).
-Version:      0.3.0
+Version:      0.4.0
 Created:      29-12-2026
-Modified:     29-12-2026
+Modified:     31-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/mic3d_bones.py [--cc gcc] [--keep DIR]
@@ -22,7 +22,7 @@ What is checked of each run (figure.h's RUN_):
   face within AREA of being seen edge on, or whose corners are within a dot of the side, may go either way;
 - a face's colour is its shade's, from the light and its normal turned by its bone, within SHADE of the rounding;
 - its words are its texture's, and its pose's mode;
-- the order is by depth, within a step of it: of the four corners, less what its flags take, or in a ground by the furthest;
+- the order is by depth, within a step of it: of the four corners, or in a ground by the furthest, less what its flags take;
   the ones behind the split are first, and those past it;
 - a face of the ground that crosses the near side is the polygon that is left: its corners are the commands', whose areas
   add up to its own; a texture's slices have its rows one after another, each where its rows are;
@@ -31,11 +31,14 @@ What is checked of each run (figure.h's RUN_):
 A loose quad and sprite (#1190) must give a model's command over its places, and its control, with their place a dot
 away, must not.
 
+mic3d_bones/nearer.c checks BONES_FACE_NEARER (#1266) alone and in a scene: two faces whose order only the flag decides.
+
 --controls breaks one rule at a time in a copy of libmic3d's sources (CONTROLS), and each must then differ.
 
 --disc runs BUILD_DIR's mic3d_bones.cue, whose master draws each run and then the scenes with both SH-2s: each must have the
 PC's number of its words (figure_hash). Its faces are bones_faces.sx's and not the PC's C. mic3d_bones_control.cue has a rule
-broken and must differ. It prints the cycles of each run, the emulator's: a console's are still to be measured.
+broken and must differ, and mic3d_bones_nearer_control.cue, whose bones_faces.sx leaves the flag out, which nearer.c must
+see. It prints the cycles of each run, the emulator's: a console's are still to be measured.
 """
 
 import argparse
@@ -99,6 +102,13 @@ CONTROLS = [
 	("the slices' rows", "bones_scene.c", "((down ? done : (high - row)) * wide) / 2", "((down ? done : (high - row)) * wide) / 4"),
 	("the link of the scene's last", "bones_scene.c", "*link = (places[from] + taken) << LINK_SHIFT;",
 		"*link = (places[from] + (taken ^ 1)) << LINK_SHIFT;"),
+	("what is nearer in a scene", "bones_scene.c", "(a->z + b->z + c->z + d->z)) - _nearer_get(f);",
+		"(a->z + b->z + c->z + d->z));"),
+	("the limit of what is nearer", "bones_scene.c", "(depth < 0) ? 0 : depth);", "depth);"),
+	("what is nearer of a cut face", "bones_scene.c", "(ground ? (furthest * 4) : depth) - _nearer_get(f));\n\t}\n}",
+		"(ground ? (furthest * 4) : depth));\n\t}\n}"),
+	("what is nearer of a slice", "bones_scene.c", "(ground ? (furthest * 4) : depth) - _nearer_get(f));\n\t\t}",
+		"(ground ? (furthest * 4) : depth));\n\t\t}"),
 	("a face past a side", "bones_internal.h", "< 0;\n}\n\nstatic inline bool\n_is_face_out", "> 0;\n}\n\nstatic inline bool\n_is_face_out"),
 ]
 
@@ -348,8 +358,9 @@ def run_check(meshes, camera, loose, poses, run, number):
 			if f["near"] and which[0]:
 				depth = None
 		else:
-			depth = sum(zs) / 4 - (0 if scene else (f["face"]["flags"] & 0xFE) >> 1)
+			depth = sum(zs) / 4
 		if depth is not None:
+			depth = max(0, depth - ((f["face"]["flags"] & 0xFE) >> 1))
 			order.append((depth, i))
 		if number == SPLIT and (sum(zs) / 4 > run["split"]) != (i < run["behind"]) and abs(sum(zs) / 4 - run["split"]) > DEPTH:
 			fail("on the other side of the split")
@@ -433,6 +444,11 @@ def controls(cc, folder, text):
 		if r.returncode:
 			return "FAIL control %s: exit %d" % (name, r.returncode)
 		found = check(r.stdout, quiet=True)
+		exe, log = build(cc, copy, copy, "nearer", ("nearer.c",))
+		if exe is None:
+			return "FAIL control %s: nearer.c doesn't build\n%s" % (name, log)
+		if subprocess.run([str(exe)], capture_output=True).returncode != 0:
+			found.append((SCENE, "nearer.c"))
 		if not found:
 			return "FAIL control %s: no difference%s" % (name, ", and it draws the same" if r.stdout == text else "")
 		return "ok control %s: %d differences, in %s" % (name, len(found), ", ".join(RUN_NAMES[n] for n in sorted({f[0] for f in found})))
@@ -440,6 +456,20 @@ def controls(cc, folder, text):
 		lines = list(pool.map(one, enumerate(CONTROLS)))
 	print("\n".join(lines))
 	return sum(line.startswith("FAIL") for line in lines)
+
+
+# ---- BONES_FACE_NEARER, alone and in a scene (#1266)
+
+def nearer(cc, folder):
+	"""nearer.c's run: 1 if it failed."""
+	exe, log = build(cc, folder, MIC3D, "nearer", ("nearer.c",))
+	if exe is None:
+		print(log)
+		print("FAIL nearer: doesn't build")
+		return 1
+	r = subprocess.run([str(exe)], capture_output=True, text=True)
+	print("%s %s" % ("ok" if r.returncode == 0 else "FAIL", "; ".join(r.stdout.splitlines()) or r.returncode))
+	return int(r.returncode != 0)
 
 
 # ---- A loose quad and sprite
@@ -477,7 +507,7 @@ def disc(args, runs):
 	emulator = framecheck.resolve_run(args)
 	out = args.out or Path(tempfile.mkdtemp(prefix="mic3d_bones_"))
 	failures = []
-	for name in ("mic3d_bones", "mic3d_bones_control"):
+	for name in ("mic3d_bones", "mic3d_bones_control", "mic3d_bones_nearer_control"):
 		(out / name).mkdir(parents=True, exist_ok=True)
 		sci = out / name / "sci.txt"
 		code, lines, err = framecheck.run_emulator(emulator, args.disc / (name + ".cue"), FRAMES, out / name / "frame.png",
@@ -497,9 +527,18 @@ def disc(args, runs):
 				differ.append(RUN_NAMES[number])
 			print("%s %-13s %d CPU%s %7d cycles, %5.1f a face; %4s commands %s %s" % (name, RUN_NAMES[number], cpus,
 				"s" if cpus == 2 else " ", cycles, cycles / faces, m[5], m[6], "the PC's" if same else "DIFFERENT"))
+		right = re.search(r"^nearer (\d+) of (\d+)$", text, re.M)
+		print("%s %s" % (name, right[0] if right else "no nearer line"))
+		wrong = not right or right[1] != right[2]
+		if name == "mic3d_bones" and wrong:
+			failures.append("mic3d_bones: BONES_FACE_NEARER isn't what nearer.c says")
+		if name == "mic3d_bones_nearer_control":
+			if not wrong:
+				failures.append("%s: the check can't see that the flag is left out" % name)
+			continue
 		if name == "mic3d_bones" and differ:
 			failures.append("%s: not what the PC draws: %s" % (name, ", ".join(differ)))
-		if name != "mic3d_bones" and not differ:
+		if name == "mic3d_bones_control" and not differ:
 			failures.append("%s: the control draws what the PC does: the check can't see the change" % name)
 	for f in failures:
 		print("FAIL " + f)
@@ -526,7 +565,7 @@ def main():
 			print("FAIL mic3d_bones: doesn't build")
 			return 2
 		text = subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout
-		failed = len(check(text)) + loose(args.cc, folder)
+		failed = len(check(text)) + loose(args.cc, folder) + nearer(args.cc, folder)
 		if args.controls:
 			failed += controls(args.cc, folder, text)
 		if args.disc:

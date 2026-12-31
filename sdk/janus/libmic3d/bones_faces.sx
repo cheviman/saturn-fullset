@@ -2,9 +2,9 @@
  *    Name:         bones_faces.sx
  *    Description:  A turned mesh's faces to the VDP1's commands, in a scene's chains (#1162): bones_scene.c's
  *                  __bones_faces_add, the loop that a scene spends the most in, for the SH-2
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     31-12-2026
  *    Author:       Sebastian Toyos
  *
  *    void __bones_faces_add(bones_faces_t *faces)
@@ -60,6 +60,8 @@
 #define FACE_FLAGS		4
 #define FACE_TEXTURE		6
 #define FACE_TWO_SIDED		1
+/* BONES_FACE_NEARER()'s bits, its dots twice: 1 + DOT_SHIFT places up, they are four times them in 1/16 of a dot */
+#define FACE_NEARER		0xFE
 
 #define BONE_BYTES		56
 #define SHADES			16
@@ -309,7 +311,11 @@ ___bones_faces_add:
 	add r6, r4
 /* Its depth's chain: twice the step is the place in it. */
 .Lchain:
+	mov.w @(FACE_FLAGS, r8), r0
 	mov.w .Lsteps, r1
+	tst #FACE_NEARER, r0
+	bf .Lnearer
+.Lsum:
 	shlr2 r4
 	shlr2 r4
 	shlr2 r4
@@ -422,6 +428,18 @@ ___bones_faces_add:
 	mov r7, r4
 1:	bra .Lchain
 	 shll2 r4
+/* What its flags take it nearer comes off its distances, and not below the nearest step: out of the loop's way, as few faces
+ * have any. */
+.Lnearer:
+	and #FACE_NEARER, r0
+	shll2 r0
+	shll2 r0
+	shll r0
+	sub r0, r4
+	cmp/pz r4
+	bt .Lsum
+	bra .Lsum
+	 mov #0, r4
 
 /* Out if its four corners are past the same side. */
 .Lout_test:

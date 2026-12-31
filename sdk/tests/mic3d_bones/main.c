@@ -4,10 +4,10 @@
  *                  both SH-2s, REPEATS times each, whose shortest is timed: from the call until the commands are linked, in
  *                  work RAM, without their copy to VDP1 VRAM. A run's commands, in the order the VDP1 would draw them, are
  *                  reduced to a number, which mic3d_bones.py compares with the PC's. The table goes to the screen, for a
- *                  console, and by the SCI.
- *    Version:      0.1.0
+ *                  console, and by the SCI. Then nearer.c's checks, whose line says how many are right.
+ *    Version:      0.2.0
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     31-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -128,6 +128,12 @@ main(void)
 			_run_time(run, 2);
 		}
 	}
+
+	uint32_t checks;
+	const uint32_t right = nearer_check(&checks);
+
+	dbgio_printf("nearer %lu of %lu\n", (unsigned long)right, (unsigned long)checks);
+	printf("nearer %lu of %lu\n", (unsigned long)right, (unsigned long)checks);
 
 	dbgio_flush();
 
