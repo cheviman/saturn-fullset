@@ -1012,6 +1012,11 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **libmic3d's Gouraud depth cue leaves alone the faces it can't shade** (#1237): a shadow face came out with colour
   calculation 5, which the VDP1 prohibits, and a colour bank's was asked to shade codes that aren't RGB. Those faces,
   and the MSB ON ones, keep their mesh's mode and Gouraud table.
+- **A list that ends as the display starts no longer has its frame shown early and then erased** (#1263): in the variable mode
+  the change asked for in the first 180 cycles of line 0 was still the last V blank's, so the frame came a field early with
+  no erase, and the next V blank blacked out its first rows until the change after it. The call waits for line 2.
+- **`disc_maker_add()` doesn't take MinGW's SDL 3 with MSVC** (#1262), which CMake finds when MSYS2
+  is in the `PATH`: the maker didn't compile.
 - **`scsp_dsp_program_load()` clears TEMP and MEMS** (#1238), and no longer lets a program write its ring in the wrong
   format while its steps go in, which was heard as a click an echo later. libsgl's `SND_ChgEfct` gives an effect that
   reads floats a silent ring.

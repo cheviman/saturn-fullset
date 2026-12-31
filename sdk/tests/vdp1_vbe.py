@@ -4,9 +4,10 @@ Name:         vdp1_vbe.py
 Description:  The test of the place Janus writes the V blank's erase at (TVMR's VBE, vdp_sync.c, #977): builds
               sdk/tests/vdp1_vbe against a reference build of the SDK, runs it on the native emulator and reads its
               events, where each write of TVMR and FBCR has its cycle, and what it writes to its debug port.
-Version:      0.2.0
+Version:      0.3.0
 Created:      22-12-2026
-Modified:     25-12-2026 (0.2.0: EDGE, and the time from the counters' latch to VBE's write, #1035)
+Modified:     31-12-2026 (0.3.0: TOP, a change asked for around the display's line 0, #1263);
+              25-12-2026 (0.2.0: EDGE, and the time from the counters' latch to VBE's write, #1035)
 Author:       Sebastian Toyos
 
 The console looks at VBE once in a V blank, about 0.75 of a line in (#977), and takes FBCR's FCM and FCT at its end
@@ -58,9 +59,9 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "vdp1_vbe"
 HEADER = PROJECT / "vdp1_vbe_test.h"
 
-# The SDK's discs reach main near frame 855 on the console's drive (#832); the first ten phases and their mode changes take
-# some 250 fields, and EDGE 100 more.
-FRAMES = 1360
+# The SDK's discs reach main near frame 855 on the console's drive (#832); the first ten phases and their mode changes
+# take some 250 fields, TOP 130 and EDGE 100 more.
+FRAMES = 1490
 WINDOW = (840, FRAMES)
 
 # VDP1's registers as the events print them (25D00000H's 27 bits): TVMR and FBCR (ST-013-R3 Table 4.1), and their bits.
@@ -76,7 +77,9 @@ DOT = 4
 LINES_DOTS = (427, 455)
 FIELD_LINES = 263
 FIELD = FIELD_LINES * LINE
-BLANK_LINES = 39
+# From V-blank-in to where a blank's change stops taking FBCR, some 180 cycles into line 0, a line and those after
+# V-blank-out's interrupt (console, saturn-chevoz#304).
+BLANK_LINES = 39.1
 # Where the console looks at VBE, in lines from V-blank-in: #977's best fit, to be corrected with vdp1_vbe_sweep's run.
 LOOK = 0.75
 # How near the earliest place a quarter of the window's interrupts must be, in lines, or the clock isn't what this
@@ -99,8 +102,9 @@ def read_header():
 	frames = int(re.search(r"^#define VB_FRAMES\s+(\d+)", text, re.M).group(1))
 	count = int(re.search(r"^#define VB_PHASE_COUNT\s+(\d+)", text, re.M).group(1))
 	edge = int(re.search(r"^#define VB_EDGE_FRAMES\s+(\d+)", text, re.M).group(1))
+	top = int(re.search(r"^#define VB_TOP_FRAMES\s+(\d+)", text, re.M).group(1))
 	phases = [dict(name=m[0], interval=int(m[1]), change=m[2], held=int(m[5]), fields=int(m[6]), late=int(m[7]),
-		frames=edge if int(m[5]) == HELD_EDGE else frames, edge=int(m[5]) == HELD_EDGE)
+		frames=edge if int(m[5]) == HELD_EDGE else top if m[4] == "VB_ASK_TOP" else frames, edge=int(m[5]) == HELD_EDGE)
 		for m in PHASE.findall(text)]
 	if len(phases) != count:
 		raise ValueError(f"{HEADER.name}: {len(phases)} phases read, VB_PHASE_COUNT {count}")

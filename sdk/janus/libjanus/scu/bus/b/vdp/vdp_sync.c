@@ -314,20 +314,41 @@ _vdp1_line_0_wait(void)
 
 //? Measured in non-interlace, 320 x 224 on NTSC; double-density interlace,
 //? 240 and 256 lines and PAL are not.
-static void
-_vdp1_change_wait(void)
+
+/* Whether the line VCNT latched is one the change may still be in. In double-density interlace VCNT holds the line a
+ * bit up (vdp2_tvmd_vcount_wait) */
+static inline bool __always_inline
+_vdp1_change_line_early(void)
 {
     volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
 
-    /* In double-density interlace VCNT holds the line a bit up (vdp2_tvmd_vcount_wait) */
     const uint16_t shift =
       (((vdp2_ioregs->tvmd >> VDP2_TVMD_LSMD_SHIFT) & VDP2_TVMD_LSMD_MASK) == VDP2_TVMD_LSMD_DOUBLE) ? 1 : 0;
 
+    return ((vdp2_tvmd_vcount_get() >> shift) < VDP1_CHANGE_DONE_LINE);
+}
+
+static void
+_vdp1_change_wait(void)
+{
     /* Until the line or past it, not for the line itself as
      * vdp2_tvmd_vcount_wait does: a handler held past the line by another
      * interrupt would wait a whole field. __vdp2_tvmd_vcount_blank latches the
      * counter that vdp2_tvmd_vcount_get reads. */
-    while (__vdp2_tvmd_vcount_blank() || ((vdp2_tvmd_vcount_get() >> shift) < VDP1_CHANGE_DONE_LINE)) {
+    while (__vdp2_tvmd_vcount_blank() || _vdp1_change_line_early()) {
+    }
+}
+
+/* #1263. Before a write of FCM|FCT in the display, for the change at its end. The change of the blank that has just
+ * ended takes FBCR some 180 cycles into line 0 (between 1,800 and 1,848 past the VBLANK-OUT interrupt, a line before:
+ * the console, #297), and TVSTAT's VBLANK is 0 from the line's start. A write in between made the change at once, with
+ * no erase, and VBE, set for a change already made, erased the buffer on the screen at the next blank: its rows went
+ * black until the change after it. Two lines at the most, and none for a blank that has started: its first dots are in
+ * time (VDP1_VBE_DOTS), and the wait would be the whole of it. */
+static void
+_vdp1_change_line_wait(void)
+{
+    while (!__vdp2_tvmd_vcount_blank() && _vdp1_change_line_early()) {
     }
 }
 
@@ -801,7 +822,8 @@ vdp1_sync_interval_set(int8_t interval)
          * change then erases as the mode's later ones do (_vdp1_change_display_ask), and the first list isn't drawn over
          * what the buffer held. In a V blank it waits for the display after it. The look that counts is the one with
          * interrupts masked: a blank that starts between it and the writes finds them in its first dots, in time
-         * (VDP1_VBE_DOTS). The call returns at the same change as when it wrote FBCR in the V blank. */
+         * (VDP1_VBE_DOTS). The call returns at the same change as when it wrote FBCR in the V blank. And past the lines
+         * where the write would still be the last blank's change, which this loop's end falls in (#1263). */
         do {
             cpu_intc_mask_set(sr_mask);
 
@@ -810,6 +832,8 @@ vdp1_sync_interval_set(int8_t interval)
 
             cpu_intc_mask_set(15);
         } while (vdp2_tvmd_vblank_get());
+
+        _vdp1_change_line_wait();
     } else {
         cpu_intc_mask_set(15);
     }
@@ -855,6 +879,7 @@ vdp1_sync_interval_set(int8_t interval)
         if (vdp2_tvmd_vblank_get()) {
             vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
         } else {
+            _vdp1_change_line_wait();
             _vdp1_mode_variable_vbe_write();
         }
     }
@@ -2166,8 +2191,9 @@ _vdp1_change_pending(void)
  *
  * Only while TVSTAT's VBLANK is 0. In the V blank a commit asked for after the handler's look is the next blank's, and
  * FCM and FCT written there would change the buffers in this one, a field before its layers (#604); the V blank's end
- * asks again (_vdp1_mode_variable_vblank_out). A blank that starts between that read and the writes finds them in its
- * first dots, in time.
+ * asks again (_vdp1_mode_variable_vblank_out). In the display's first two lines they wait for the third, or they would
+ * still be the last blank's (#1263). A blank that starts between that read and the writes finds them in its first dots,
+ * in time.
  *
  * Masked: the V-blank-in handler, or the sprite draw end, must not find half of it. */
 static void
@@ -2177,6 +2203,7 @@ _vdp1_change_display_ask(void)
     cpu_intc_mask_set(15);
 
     if (_vdp1_change_pending() && vdp2_tvmd_vblank_out()) {
+        _vdp1_change_line_wait();
         _vdp1_mode_variable_vbe_write();
 
         (void)_vdp1_change_ask((_state.flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC);

@@ -4505,10 +4505,11 @@ into the V blank, and a change whose VBE comes later brings back a buffer with a
 trail. So Janus writes the variable mode's change before anything else the V-blank-in handler does, the pads' read
 included, and one held for the commit in the display, before the blank starts. When the handler itself starts too late,
 as with interrupts masked over the V-blank-in, the change waits for the next blank and `vdp1_sync_change_late_get()`
-counts it. [`tests/vdp1_vbe`](tests/vdp1_vbe) runs eleven phases, each a small polygon that moves, with the
+counts it. [`tests/vdp1_vbe`](tests/vdp1_vbe) runs twelve phases, each a small polygon that moves, with the
 pads read each field: both changes, with the V-blank-in on time and held, a late list, a commit asked for in the
-V-blank-in callback, a cap of two fields, the fixed mode, and the V-blank-in let go at 64 places of the blank's first
-line, around the last one Janus still writes VBE at (#1035). `tests/vdp1_vbe.py` builds it against a reference build,
+V-blank-in callback, a cap of two fields, the fixed mode, a commit asked for at 64 places around the display's line 0,
+whose first cycles are still the last blank's change (#1263), and the V-blank-in let go at 64 places of the blank's
+first line, around the last one Janus still writes VBE at (#1035). `tests/vdp1_vbe.py` builds it against a reference build,
 reads each write of TVMR and FBCR from the native's events with its cycle, and checks that every blank with a change has
 its erase where the console looks, that no other blank has one, and each phase's fields and late count; it prints where
 each phase's VBE goes to 1, in lines from V-blank-in. `--control` runs it on a tree from before #977, whose held phases
