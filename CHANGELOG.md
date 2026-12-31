@@ -24,6 +24,8 @@ project by itself, and only lists the other entries of Changed and Removed.
   `<mm/overlay.h>`, `saturn_overlay_file`, #1267): a program that keeps what a load reads together in a file of its own
   puts the overlay there, packed or not, writes it into the region and has it checked as `overlay_load()` checks its
   own. The build gives the overlay's file for a command of the program's to take.
+- **A matrix's inverse by elimination** (`fix16_mat43_elimination_invert`, gamemath, #1254), beside the one by cofactors: it
+  works out no determinant, so it takes scaled matrices whose determinant doesn't fit fix16. 36 divisions for 9.
 - **How many times the DMA queue has been sent** (`vdp_dma_sent_count_get`, `vdp.h`, #1264): what tells a program that a
   load it queued has reached VDP1 VRAM.
 - **Sound priorities** (`playSoundPriority`, `GAME_SOUND_PRIORITY`, `<game2d.h>`, #1243): with every slot taken the
@@ -1047,7 +1049,9 @@ project by itself, and only lists the other entries of Changed and Removed.
   its own, so a result could be one step low, and outside a and b when they were close. The sum is now cut once: from
   t = 0 to 1.0 (0 to 255) never outside a and b, a and b themselves at the ends. Some results are one step higher than
   before. One cycle more a call.
-- **libsgl: `slLookAt` straight up or down with angle 0 gives SGL's view** (#1254).
+- **libsgl: `slInversMatrix`, `slLookAt` and `slScrMatConv` give SGL's words in every recorded case** (#1254), a view straight
+  up or down and one after any matrix among them. `slInversMatrix` takes about 2,150 cycles in place of 1,070.
+- **`sdk/host`'s division unit** no longer saturates two negatives whose quotient is exactly 2^31 (#1254), as the SH-2.
 - **A textured face cut by the near plane or a guard plane no longer has its texture slanted or turned** (libmic3d, #1227,
   #1230).
 - **The allocator's NULLs set `errno` to `ENOMEM`** (#1231): `malloc`, `calloc`, `realloc`, `memalign`, `lwram_malloc`,

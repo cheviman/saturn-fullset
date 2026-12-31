@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.13.0
+Version:      0.14.0
 Created:      13-12-2026
-Modified:     30-12-2026 (0.13.0: malloc's errno, #1231, a file's chunks, #1222, a map's cells,
+Modified:     31-12-2026 (0.14.0: sgl_math has no known failure left, and its records on the PC, #1254);
+              30-12-2026 (0.13.0: malloc's errno, #1231, a file's chunks, #1222, a map's cells,
               #1223, and packed saves, #1226 and #1259);
               30-12-2026 (0.12.4: the crash screen's silence, #1213);
               30-12-2026 (0.12.3: ip_code.py, cheviman/saturn-bios#3);
@@ -113,10 +114,6 @@ except ImportError:
 	HAS_PILLOW = False
 if not HAS_PILLOW:
 	NOT_IN_CI.append(("button_art --check (#1191)", "needs Pillow (python -m pip install pillow)"))
-
-# #256's known failure, judged by its FAIL line as the round joins do.
-SGL_MATH_KNOWN = {"slInversMatrix", "slLookAt#3", "slLookAt#4", "slInversMatrix#1", "slInversMatrix#2",
-	"slInversMatrix#4", "slInversMatrix#5"}
 
 
 class Check:
@@ -307,6 +304,8 @@ def checks(args):
 		Check("sgl_names", [PY, "sdk/tests/sgl_names.py", f"{B}/sdk"]),
 		Check("sgl_list --cc", [PY, "sdk/tests/sgl_list.py", "--cc", CC]),
 		Check("sgl_list --cc controls", [PY, "sdk/tests/sgl_list.py", "--cc", CC, "--controls"]),
+		# #1254: every record of slInversMatrix, slLookAt and slScrMatConv, with the controls in the same run
+		Check("sgl_math_records --cc (#1254)", [PY, "sdk/tests/sgl_math_records.py", "--cc", CC]),
 		Check("sgl_registers --cc", [PY, "sdk/tests/sgl_registers.py", "--cc", CC]),
 		Check("sgl_registers --cc controls", [PY, "sdk/tests/sgl_registers.py", "--cc", CC, "--controls"]),
 		# #964: libmic3d's cut of a face with corners far from the eye, on render.c's text; its control: the cut
@@ -378,10 +377,7 @@ def checks(args):
 			judge=lambda code, out: code == 1),
 		Check("cd_settings (#1107)", [PY, "sdk/tests/cd_settings.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("sgl_events (#16)", [PY, "sdk/tests/sgl_events.py", f"{B}/sdk"] + emu, needs_bios=True),
-		Check("sgl_math (#256)", [PY, "sdk/tests/sgl_math.py", f"{B}/sdk"] + emu,
-			judge=lambda code, out: code == 1 and "FAIL 7 of 30" in out and
-				{l.split(":")[0][5:].strip() for l in out.splitlines() if l.startswith("DIFF ")} == SGL_MATH_KNOWN,
-			needs_bios=True),
+		Check("sgl_math (#256, #1254)", [PY, "sdk/tests/sgl_math.py", f"{B}/sdk"] + emu, needs_bios=True),
 		# cheviman/saturn-chevoz#261: a sample's test from a recording. pong.py plays pong_replay.jsonl, the script's match
 		# recorded by chevoz_headless --record, and judges it by its model of the rules; replay_check.py is a project's
 		# test of the same recording, the hashes at the frames pong.py judged (frame_checks); its control, START one

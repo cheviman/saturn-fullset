@@ -19008,3 +19008,16 @@ The programs are the same byte for byte on the three systems.
   frames (a background read, an unpacking in pieces) with nothing calling back into the program. For 200 KB LZ4 is better
   than LZ77 in size (58 % against 62) and in time (84 ms against 104), and takes the output's size, so a damaged file
   can't write past the region.
+
+### slInversMatrix is an elimination of ours, slLookAt three turns and a move (#1254, 31-12-2026)
+
+- `spec/sgl/math.md` has the exact rule of both now, and libsgl gives all 1,669 records on the native and on the PC. This
+  replaces what #585 and 30-12's entry on `slLookAt` say of the two.
+- **gamemath gains the elimination as a second inverse, beside the cofactors.** Against exact arithmetic it answers where they
+  can't: they refuse 2,995 of 2,995 scales from 1/256 to 1/64, and on general matrices of elements up to 64 the median error
+  is 11,149 steps of 2^-16 with them and 1.2 with it. They stay because they are half a step closer on turns with no scale
+  and take 9 divisions for 36.
+- **SGL's own is what libsgl keeps as exceptions**: the inverse's translation, with 8 fraction bits a step where ours has 16
+  (1,190 words in 453 of 1,006 matrices); and in `slLookAt` the root, always even, and the divisions by 0. The turns and the
+  move are gamemath's.
+- `//?` Measured on the native emulator only.
