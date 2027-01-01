@@ -157,11 +157,25 @@ fix16_vec3_normalized_table_newton2(const fix16_vec3_t * __restrict v0,
     _vec3_unit_table_newton2(v0, result);
 }
 
+/* #1270: the length of a vector with a component of 32.0 or more (fix16_vec-internal.h). Apart, and not inlined, so the
+ * shorter vectors' path keeps the registers and the frame it had. */
+static fix16_t __noinline
+_vec3_length_wide(fix16_t x, fix16_t y, fix16_t z)
+{
+    return __fix16_vec_length_wide(__fix16_vec_square(x) + __fix16_vec_square(y) +
+        __fix16_vec_square(z));
+}
+
 fix16_t
 fix16_vec3_length(const fix16_vec3_t *v0)
 {
     fix16_vec3_t scaled;
     __fix16_vec_scale_t scale;
+
+    if ((__fix16_vec_magnitude(v0->x) | __fix16_vec_magnitude(v0->y) | __fix16_vec_magnitude(v0->z)) >=
+        FIX16_VEC_SCALED_LIMIT) {
+        return _vec3_length_wide(v0->x, v0->y, v0->z);
+    }
 
     if (!_vec3_scale(v0, &scaled, &scale)) {
         return FIX16(0.0);
@@ -279,8 +293,8 @@ fix16_vec3_cross(const fix16_vec3_t * const __restrict v0,
  * own overflow did not matter: fix16_mul keeps the product modulo 2^32 steps, and the difference of two of them
  * is right modulo 2^32 too (products of 40000 to 1000125 gave the right result there).
  *
- * The vectors are not scaled by a power of two as fix16_vec3_length's is (#136): the cross product of two nearly
- * parallel vectors is the difference of two close products, and the low bits a scale drops are the ones that
+ * The vectors are not scaled by a power of two as fix16_vec3_length's under 32.0 is (#136): the cross product of
+ * two nearly parallel vectors is the difference of two close products, and the low bits a scale drops are the ones that
  * difference keeps. Each component is instead the exact 64-bit difference of two dmuls.l products, in units of
  * 2^-32: each product is at most 2^62 in magnitude, so the difference stays under 2^63. The result in fix16 is
  * the sum of their squares over 2^48, and it fits fix16 only under 2^79: a component of VEC3_CROSS_LIMIT (2^40,

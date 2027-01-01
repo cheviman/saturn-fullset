@@ -3,13 +3,15 @@
  *    Description:  What fix16_vec2.c and fix16_vec3.c share to take a vector's length and unit vector for any
  *                  vector fix16 holds (#136, #302): the vector scaled by a power of two into [16, 32), one DIVU
  *                  reciprocal 2^48 / length, each unit component rounded from it, and the length scaled back and
- *                  saturated at fix16's largest. Private to gamemath: not installed.
+ *                  saturated at fix16's largest. Past 32.0 the length is the root of the 64-bit sum of the squares
+ *                  instead (#1270). Private to gamemath: not installed.
  *                  Also the fast unit vector's reciprocal (#588): a table's guess of 1 / length and Newton steps,
  *                  multiplications only, instead of the exact root and the DIVU.
  *                  The scale as products by powers of two, without libgcc's shifts by a count (#627).
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      29-11-2026
- *    Modified:     21-12-2026 (0.4.0: the length's root without fix16_sqrt's scale, the scale from the OR of the
+ *    Modified:     01-01-2027 (0.5.0: the length past 32.0 from the 64-bit sum of the squares, #1270),
+ *                  21-12-2026 (0.4.0: the length's root without fix16_sqrt's scale, the scale from the OR of the
  *                  components' magnitudes, #927), 10-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -38,7 +40,7 @@
  * keeps when SR's S bit is set (it then saturates the sum at 48 bits; S is not measured here), so the mac.l sum is
  * right whatever S is; and its largest component keeps 21 bits, so the scaling costs the length about one part in
  * 2^19 when the vector is scaled down, nothing when it is scaled up. A direction does not change with the scale,
- * so the unit vector is the scaled vector's. */
+ * so the unit vector is the scaled vector's; the length of a vector scaled down no longer comes from it (#1270). */
 #define FIX16_VEC_SCALED_MIN            0x00100000UL
 #define FIX16_VEC_SCALED_LIMIT          0x00200000UL
 
@@ -299,6 +301,31 @@ __fix16_vec_length_unscaled(fix16_t length, const __fix16_vec_scale_t *scale)
 	}
 
 	return length;
+}
+
+/* #1270: a vector with a component of FIX16_VEC_SCALED_LIMIT (32.0) or more in magnitude takes its length from the
+ * 64-bit sum of the raw components' squares, which is the length's square in steps: nothing is scaled, so nothing is
+ * dropped, and the length is the exact root's floor. Scaled down by 2^n, as #136 did, the components lose their n low
+ * bits (n up to 11), and the length was up to about 3000 steps short near 32767.0 (fix16_vec_length.py's figures). Under 32.0
+ * nothing is dropped by the scale, and the path before it stays, bit for bit. The sum is from 2^42 up; 2^62 or more is
+ * a length past fix16's largest, which the length gives. */
+#define FIX16_VEC_SUM_HIGH_LIMIT        (1UL << 30)
+
+static inline fix16_t __always_inline
+__fix16_vec_length_wide(uint64_t sum)
+{
+	if ((uint32_t)(sum >> 32) >= FIX16_VEC_SUM_HIGH_LIMIT) {
+		return FIX16_VEC_LENGTH_MAX;
+	}
+
+	return (fix16_t)__fix16_sqrt_wide(sum);
+}
+
+/* A component's square: a 32 x 32 signed product, dmuls.l on the SH-2, as unsigned (up to 2^62). */
+static inline uint64_t __always_inline
+__fix16_vec_square(fix16_t value)
+{
+	return (uint64_t)((int64_t)value * (int64_t)value);
 }
 
 #endif /* !_JANUS_GAMEMATH_FIX16_VEC_INTERNAL_H_ */

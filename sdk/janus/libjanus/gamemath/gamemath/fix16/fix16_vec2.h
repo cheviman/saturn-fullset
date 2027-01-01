@@ -229,8 +229,22 @@ __BEGIN_DECLS
 
 /// @brief The length of a vector, for any vector fix16 holds (#302).
 ///
-/// @details Worked out on the vector scaled by a power of two (fix16_vec2.c, as fix16_vec3.c since #136), so it
-/// does not take @ref fix16_vec2_sqr_length's range: within one step, or one part in 2^19 for a vector past 32.0.
+/// @details It does not take @ref fix16_vec2_sqr_length's range.
+///
+/// @details The largest error against the exact length, in steps of 1/65536, over 2 million vectors in each range
+/// (sdk/tests/fix16_vec_length.py, which prints these figures):
+///
+/// | Length                | Error | Before #1270 |
+/// |-----------------------|-------|--------------|
+/// | under 32.0            | 1.03  | 1.03         |
+/// | 32.0 to 181.0         | 1.01  | 18.02        |
+/// | 181.0 to 1000.0       | 1.00  | 76.39        |
+/// | 1000.0 to 32767.0     | 1.00  | 2486.24      |
+///
+/// With every component under 32.0 the length is the root of the vector scaled by a power of two into [16.0, 32.0)
+/// (fix16_vec2.c). With one of 32.0 or more (#1270) it is the floor of the exact root, of the 64-bit sum of the raw squares:
+/// under the true length by less than a step. About 165 to 175 cycles under 32.0 and 160 (46 saturated) past it on the
+/// emulator. There is no division: an interrupt handler may call it.
 ///
 /// @param v0 The vector.
 ///

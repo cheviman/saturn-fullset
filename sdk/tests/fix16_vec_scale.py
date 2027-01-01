@@ -3,13 +3,14 @@ Name:         fix16_vec_scale.py
 Description:  gamemath's vector scale without libgcc's shifts by a count (#627) on the native emulator: builds
               sdk/tests/fix16_vec_scale from a reference build of the sdk, runs the disc with --dump and --sci-out,
               and checks that the library's unit vectors (exact and #588's option) and lengths give the same words
-              as a copy of them with the scale as it was before #627, over a sweep that reaches every scale; that
-              the control (the copy with its down scale rounded instead of cut) differs; that no function of the
+              as a copy of them with the scale as it was before #627, over a sweep that reaches every scale (a length
+              scaled down, past 32.0, is #1270's and not compared: fix16_vec_length.py checks it); that the control (the copy with its down scale rounded instead of cut) differs; that no function of the
               library's scale reaches libgcc's shifts by a count in the ELF while the copy does; and reads the
               cycles of each, before against after, pair by pair.
-Version:      0.1.1
+Version:      0.2.0
 Created:      10-12-2026
-Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+Modified:     01-01-2027 (0.2.0: a length past 32.0 isn't the copy's since #1270),
+              16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               10-12-2026
 Author:       Sebastian Toyos
 
@@ -196,6 +197,10 @@ def check_dim(dim, expected, record):
 		s = scale_shift(v)
 		shifts[s] = shifts.get(s, 0) + 1
 		for name in differ:
+			# A length scaled down is no longer the scale's: #1270 takes it from the 64-bit sum of the squares
+			# (fix16_vec_length.py checks it against the exact root).
+			if name == "length" and s is not None and s > 0:
+				continue
 			if entry[f"{name}_after"] != entry[f"{name}_before"]:
 				differ[name] += 1
 				if differ[name] <= 3:
@@ -214,7 +219,7 @@ def check_dim(dim, expected, record):
 	if dim == 3:
 		# The control: the copy's down scale rounded to the nearest. It must change some words, or the comparison
 		# above could not tell a scale that differs.
-		for name in ("unit", "length"):
+		for name in ("unit",):
 			count = sum(1 for e in record if e[f"{name}_control"] != e[f"{name}_after"])
 			down = sum(1 for (_, v) in expected if (scale_shift(v) or 0) > 0)
 			print(f"  control (down scale rounded) {name}: differs from after on {count} vectors "

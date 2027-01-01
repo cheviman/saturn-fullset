@@ -119,11 +119,22 @@ fix16_vec2_normalized_table_newton2(const fix16_vec2_t * __restrict v0,
     _vec2_unit_table_newton2(v0, result);
 }
 
+/* #1270: the length of a vector with a component of 32.0 or more, as fix16_vec3.c's. */
+static fix16_t __noinline
+_vec2_length_wide(fix16_t x, fix16_t y)
+{
+    return __fix16_vec_length_wide(__fix16_vec_square(x) + __fix16_vec_square(y));
+}
+
 fix16_t
 fix16_vec2_length(const fix16_vec2_t *v0)
 {
     fix16_vec2_t scaled;
     __fix16_vec_scale_t scale;
+
+    if ((__fix16_vec_magnitude(v0->x) | __fix16_vec_magnitude(v0->y)) >= FIX16_VEC_SCALED_LIMIT) {
+        return _vec2_length_wide(v0->x, v0->y);
+    }
 
     if (!_vec2_scale(v0, &scaled, &scale)) {
         return FIX16(0.0);
