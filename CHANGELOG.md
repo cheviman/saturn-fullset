@@ -1041,6 +1041,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **`janus migrate` lists a project's files in the same order on every computer** (#1271), by their names: it was the disk's own
+  order, which changes from one Linux computer to another. So is every other folder that `janus` reads.
 - **A texture set draws a texture's small version until its load has been sent** (`mic3d/texture_set.h`, #1264): a frame that
   ended early in the field was drawn before the DMA queue went, with what was in the place before.
 - **`smpc/peripheral.h` had two keys the other way round**: a keyboard's Q is the pad's R and its E the pad's L. Comments

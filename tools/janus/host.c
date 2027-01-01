@@ -3,9 +3,9 @@
  *    Description:  What the SDK's command line asks of the operating system: files and folders by UTF-8 paths, the
  *                  folder Janus is installed in, and a program run as a child. Taken from janus.c line for line (#43),
  *                  so the launcher and the updater use the same.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     01-01-2027 (0.1.1: a folder's names in their order on every system, #1271)
  *    Author:       Sebastian Toyos
  */
 
@@ -171,7 +171,8 @@ FILE *open_wb(const char *path)
 	return f;
 }
 
-int list_dir(const char *path, dir_cb cb, void *user)
+/* Each name in the order the system gives them: list_dir puts them in theirs. */
+static int read_dir(const char *path, dir_cb cb, void *user)
 {
 	wchar_t *w = NULL;
 	if (path_to_wide(path, &w) != 0) return -1;
@@ -261,7 +262,8 @@ FILE *open_wb(const char *path)
 	return fopen(path, "wb");
 }
 
-int list_dir(const char *path, dir_cb cb, void *user)
+/* Each name in the order the system gives them: list_dir puts them in theirs. */
+static int read_dir(const char *path, dir_cb cb, void *user)
 {
 	DIR *d = opendir(path);
 	if (!d) return -1;
@@ -1187,4 +1189,52 @@ int remove_tree(const char *path)
 	}
 	free(l.names);
 	return rc == 0 ? remove_one(path) : -1;
+}
+
+/* A folder's names, kept until all are read. */
+struct dir_names {
+	struct dir_name { char *name; int is_dir; } *item;
+	size_t count, room;
+	int failed;
+};
+
+static int keep_name(const char *name, int is_dir, void *user)
+{
+	struct dir_names *l = (struct dir_names *)user;
+	if (l->count == l->room) {
+		size_t room = l->room ? l->room * 2 : 32;
+		struct dir_name *item = (struct dir_name *)realloc(l->item, room * sizeof(*item));
+		if (!item) { l->failed = 1; return 1; }
+		l->item = item;
+		l->room = room;
+	}
+	size_t size = strlen(name) + 1;
+	char *copy = (char *)malloc(size);
+	if (!copy) { l->failed = 1; return 1; }
+	memcpy(copy, name, size);
+	l->item[l->count].name = copy;
+	l->item[l->count++].is_dir = is_dir;
+	return 0;
+}
+
+static int by_dir_name(const void *a, const void *b)
+{
+	return strcmp(((const struct dir_name *)a)->name, ((const struct dir_name *)b)->name);
+}
+
+/* By their bytes: a file system gives its own order (ext4's goes by a hash with a seed of each disk's), and what
+   janus prints or writes from a folder has to be the same on every computer (#1271). */
+int list_dir(const char *path, dir_cb cb, void *user)
+{
+	struct dir_names l = { 0 };
+	int ret = read_dir(path, keep_name, &l);
+	if (l.failed) ret = -1;
+	if (ret == 0 && l.count) {
+		qsort(l.item, l.count, sizeof(*l.item), by_dir_name);
+		for (size_t i = 0; i < l.count; i++)
+			if (cb(l.item[i].name, l.item[i].is_dir, user) != 0) break;
+	}
+	for (size_t i = 0; i < l.count; i++) free(l.item[i].name);
+	free(l.item);
+	return ret;
 }

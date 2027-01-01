@@ -4,9 +4,10 @@ Name:         update_test.py
 Description:  janus's updater (#43) on releases made here: small packages with the real janus and launcher in them,
               served from 127.0.0.1 or given as files. Nothing is downloaded from outside and no installed Janus is
               touched.
-Version:      0.1.2
+Version:      0.1.3
 Created:      24-12-2026
-Modified:     31-12-2026 (0.1.2: the control of a '..' by CMake's version: 4.3 and later refuse it themselves)
+Modified:     01-01-2027 (0.1.3: migrate's list over a folder of many files, whose order is their names', #1271),
+              31-12-2026 (0.1.2: the control of a '..' by CMake's version: 4.3 and later refuse it themselves)
 Author:       Sebastian Toyos
 
     py tools/tests/update/update_test.py <janus> <launcher> [--cmake <cmake>] [--only <words>]
@@ -744,6 +745,10 @@ def test_project(base, stages, references, url, site):
 	# migrate, first without writing.
 	(project / "src").mkdir()
 	(project / "src/deep.cpp").write_text("int f() { return old_function(LID_SIZE); }\r\n", newline="")
+	# Enough files that a disk's own order is their names' by no chance (#1271).
+	many = [f"src/p{n:02}.c" for n in range(16)]
+	for f in reversed(many):
+		(project / f).write_text("int p = LID_SIZE;\n")
 	(project / "build/old.c").parent.mkdir()
 	(project / "build/old.c").write_text("old_function")
 	mine = project / ".claude/skills/janus/reference/mine.md"
@@ -762,7 +767,8 @@ def test_project(base, stages, references, url, site):
 	for text in (out, dry):
 		check("main.c:9: old_function is now new_function" in text and "3 names written anew, 1 changes to make by hand, 1 to read"
 			in text, f"migrate's counts: {text}")
-	check("LID_SIZE: main.c:8 src/deep.cpp:1" in by_hand and "lid: main.c:8 main.c:10" in by_hand and "counter:" not in out,
+	in_order = "LID_SIZE: main.c:8 src/deep.cpp:1 " + " ".join(f"{f}:1" for f in many[:6]) + " and 10 more"
+	check(in_order in by_hand and "lid: main.c:8 main.c:10" in by_hand and "counter:" not in out,
 		f"migrate's list by hand: {by_hand}")
 	check("kept_function: main.c:10" in to_read and "LID_SIZE" not in to_read, f"migrate's list to read: {to_read}")
 	skill = project / ".claude/skills/janus"
