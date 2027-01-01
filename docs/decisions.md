@@ -19052,6 +19052,33 @@ The programs are the same byte for byte on the three systems.
 - `//?` `fix16_div`'s cycles beside `fix16_div_const`'s: the native doesn't charge the division unit's 39 cycles
   (saturn-chevoz#217), so there the constant's looks the slower one. For the console.
 
+### gamemath: the fine sine turns the nearest entry, and replaces the interpolated one (#1272, 01-01-2027)
+
+- **`fix16_sincos_fine` takes the place of #1268's `fix16_sincos_lerp`**, which no release had: fewer cycles in every
+  measurement, no table either, and 1.96 steps of error against 1.70. Instead of the line between two entries it takes the
+  nearest entry's sine and cosine and turns them by what is left of the angle: two reads and three products, and the
+  result is the product's high word, with no shift.
+- **The ticket's own table, a row with both values and their steps, isn't worth its memory.** The cycles of a pair less the
+  loop, on the native (saturn-chevoz 4f73fc5a), in one disc:
+
+  | The pair | 1 apart | Scattered | Scattered, other data read too | Error | Table |
+  |---|---|---|---|---|---|
+  | The nearest entry turned, inline | 35.2 | 38.5 | 44.5 | 1.96 | `fix16_sin`'s |
+  | The same, a call in C | 49.3 | 52.5 | 57.7 | 1.96 | `fix16_sin`'s |
+  | The same, a call in assembly | 43.2 | 46.6 | 51.5 | 1.96 | `fix16_sin`'s |
+  | Turned, 512 rows of a sine and a cosine, a call | 44.2 | 45.8 | 46.7 | 2.55 | 4 KB more |
+  | A row with the steps, 512 of 16 bytes, a call | 47.2 | 50.7 | 49.9 | 2.12 | 8 KB more |
+  | The same, inline | 37.2 | 40.4 | 44.9 | 2.12 | 8 KB more |
+  | `fix16_sincos_lerp` | 47.2 | 50.8 | 69.1 | 1.70 | `fix16_sin`'s |
+  | `fix16_sincos_trunc` | 34.8 | 50.2 | 54.4 | under 1 | 32 KB |
+
+- **It is inline because a call isn't always faster than `fix16_sincos_trunc`**: in a slow turn, whose entries stay in the
+  cache, it loses by 8 cycles or more. Inline it ties there (34.8 to 35.9 against 34.2 to 35.2, by the disc) and wins in
+  the rest.
+- **With the cache purged before each call** the two are close, and the linker decides: 85 to 89 cycles against 80 to 127.
+- The product is rounded down. To the nearest the error would be 1.47, for an add and a carry a value.
+- `//?` Measured on the native emulator only.
+
 ### chevoz's window against its design, screen by screen (cheviman/saturn-chevoz#137, 31-12-2026)
 
 - Every screen was captured from the real window and set beside its frame of the design. The small differences were mended.

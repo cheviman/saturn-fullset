@@ -102,7 +102,7 @@ __BEGIN_DECLS
 
 /// @brief Convert Euler angles to a quaternion: fix16_quat_euler_sincos with fix16_sincos's sine and cosine of
 /// each half angle, angle_int32_to(r) >> 1 (-32768 taken as 32768, the shift rounding down), gamemath's table of
-/// 1024 steps a turn read at the half's top 10 bits; for a slow turn take fix16_sincos_lerp (#1268) or
+/// 1024 steps a turn read at the half's top 10 bits; for a slow turn take fix16_sincos_fine (#1272) or
 /// fix16_sincos_trunc (#576) of each half angle and call the entry with the pairs (#590).
 ///
 /// @param      rx     The angle about X, 65536 a turn.

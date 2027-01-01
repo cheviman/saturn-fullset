@@ -225,7 +225,7 @@ extern void fix16_vec3_mat33_mul(const fix16_vec3_t *v, const fix16_mat33_t *m0,
   fix16_vec3_t *result);
 
 /// @brief m0 turned about X by an angle: fix16_mat33_x_sincos_rotate with fix16_sincos's sine and cosine of the angle
-/// (gamemath's table of 1024 steps a turn, the angle's top 10 bits); for a slow turn take fix16_sincos_lerp (#1268)
+/// (gamemath's table of 1024 steps a turn, the angle's top 10 bits); for a slow turn take fix16_sincos_fine (#1272)
 /// or fix16_sincos_trunc (#576); a program with another sine, or its own, calls the entry with it (#590).
 ///
 /// @param      m0     The matrix.
@@ -271,7 +271,7 @@ extern void fix16_mat33_x_sincos_rotate(const fix16_mat33_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat33_t *result);
 
 /// @brief m0 turned about Y by an angle: fix16_mat33_y_sincos_rotate with fix16_sincos's sine and cosine of the angle
-/// (gamemath's table of 1024 steps a turn, the angle's top 10 bits); for a slow turn take fix16_sincos_lerp (#1268)
+/// (gamemath's table of 1024 steps a turn, the angle's top 10 bits); for a slow turn take fix16_sincos_fine (#1272)
 /// or fix16_sincos_trunc (#576); a program with another sine, or its own, calls the entry with it (#590).
 ///
 /// @param      m0     The matrix.
@@ -317,7 +317,7 @@ extern void fix16_mat33_y_sincos_rotate(const fix16_mat33_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat33_t *result);
 
 /// @brief m0 turned about Z by an angle: fix16_mat33_z_sincos_rotate with fix16_sincos's sine and cosine of the angle
-/// (gamemath's table of 1024 steps a turn, the angle's top 10 bits); for a slow turn take fix16_sincos_lerp (#1268)
+/// (gamemath's table of 1024 steps a turn, the angle's top 10 bits); for a slow turn take fix16_sincos_fine (#1272)
 /// or fix16_sincos_trunc (#576); a program with another sine, or its own, calls the entry with it (#590).
 ///
 /// @param      m0     The matrix.
@@ -364,7 +364,7 @@ extern void fix16_mat33_z_sincos_rotate(const fix16_mat33_t *m0,
 
 /// @brief The matrix of a turn about X by an angle: fix16_mat33_x_rotation_sincos_create with fix16_sincos's sine and
 /// cosine of the angle (gamemath's table of 1024 steps a turn, the angle's top 10 bits); for a slow turn take
-/// fix16_sincos_lerp (#1268) or fix16_sincos_trunc (#576); a sine of the program's own goes to the entry (#590).
+/// fix16_sincos_fine (#1272) or fix16_sincos_trunc (#576); a sine of the program's own goes to the entry (#590).
 ///
 /// @param      rx     The angle, 65536 a turn.
 /// @param[out] result The matrix.
@@ -395,7 +395,7 @@ extern void fix16_mat33_x_rotation_sincos_create(fix16_t sin_value,
 
 /// @brief The matrix of a turn about Y by an angle: fix16_mat33_y_rotation_sincos_create with fix16_sincos's sine and
 /// cosine of the angle (gamemath's table of 1024 steps a turn, the angle's top 10 bits); for a slow turn take
-/// fix16_sincos_lerp (#1268) or fix16_sincos_trunc (#576); a sine of the program's own goes to the entry (#590).
+/// fix16_sincos_fine (#1272) or fix16_sincos_trunc (#576); a sine of the program's own goes to the entry (#590).
 ///
 /// @param      ry     The angle, 65536 a turn.
 /// @param[out] result The matrix.
@@ -426,7 +426,7 @@ extern void fix16_mat33_y_rotation_sincos_create(fix16_t sin_value,
 
 /// @brief The matrix of a turn about Z by an angle: fix16_mat33_z_rotation_sincos_create with fix16_sincos's sine and
 /// cosine of the angle (gamemath's table of 1024 steps a turn, the angle's top 10 bits); for a slow turn take
-/// fix16_sincos_lerp (#1268) or fix16_sincos_trunc (#576); a sine of the program's own goes to the entry (#590).
+/// fix16_sincos_fine (#1272) or fix16_sincos_trunc (#576); a sine of the program's own goes to the entry (#590).
 ///
 /// @param      rz     The angle, 65536 a turn.
 /// @param[out] result The matrix.
@@ -457,7 +457,7 @@ extern void fix16_mat33_z_rotation_sincos_create(fix16_t sin_value,
 
 /// @brief The matrix of turns about X, Y and Z by three angles: fix16_mat33_rotation_sincos_create with
 /// fix16_sincos's sine and cosine of the angle (gamemath's
-/// table of 1024 steps a turn, the angle's top 10 bits); for a slow turn take fix16_sincos_lerp (#1268) or
+/// table of 1024 steps a turn, the angle's top 10 bits); for a slow turn take fix16_sincos_fine (#1272) or
 /// fix16_sincos_trunc (#576); a program with another sine, or its own, calls the entry with it (#590).
 ///
 /// @param      rx     The angle about X, 65536 a turn.

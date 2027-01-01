@@ -1285,13 +1285,13 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_trig_trunc.py build/sdk
    ```
 
-   gamemath's interpolated sine and cosine test (#1268), [`tests/fix16_sin_lerp`](tests/fix16_sin_lerp): every one of
-   the 65536 angles through `fix16_sin_lerp`, `fix16_cos_lerp` and `fix16_sincos_lerp`, their hashes against the rule's
-   values, the largest error against the true ones (1.70 steps, the table's entry 396.05), and the cycles of the three
-   pairs:
+   gamemath's fine sine and cosine test (#1272), [`tests/fix16_sin_fine`](tests/fix16_sin_fine): every one of the 65536
+   angles through `fix16_sin_fine`, `fix16_cos_fine` and `fix16_sincos_fine`, their hashes against the rule's values, the
+   largest error against the true ones (1.96 steps, the table's entry 396.05), and the cycles of the three pairs, with the
+   cache warm, shared with other data and purged:
 
    ```
-   py sdk/tests/fix16_sin_lerp.py build/sdk
+   py sdk/tests/fix16_sin_fine.py build/sdk
    ```
 
    gamemath's division by a constant test (#1269), [`tests/fix16_div_const`](tests/fix16_div_const): `fix16_div_const`

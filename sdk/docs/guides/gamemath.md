@@ -58,8 +58,9 @@ aim(fix16_t dx, fix16_t dy)
 `DEG2ANGLE(90.0)` and `RAD2ANGLE` make constants.
 
 `fix16_sin`, `fix16_cos` and `fix16_sincos` read a table of 1024 steps a turn, so their value holds for 64 angles and
-then jumps. A turn slower than that takes `fix16_sincos_trunc` (every angle, a table of 32 KB) or, where those 32 KB
-can't be spent, `fix16_sincos_lerp`, which draws the line between the entries of the small table and takes more cycles:
+then jumps. A turn slower than that takes `fix16_sincos_fine`, which turns the nearest entry of the same table by what is
+left of the angle: within 2 steps of 1/65536 of the true value, in about twice the cycles of `fix16_sincos`.
+`fix16_sincos_trunc`, from a table of its own of 32 KB, gives the true value cut toward zero at every angle:
 
 ```c
 #include <gamemath/angle.h>
@@ -72,7 +73,7 @@ turn_slowly(const fix16_mat43_t *model, angle_t heading, fix16_mat43_t *turned)
 	fix16_t sine;
 	fix16_t cosine;
 
-	fix16_sincos_lerp(heading, &sine, &cosine);
+	fix16_sincos_fine(heading, &sine, &cosine);
 	fix16_mat43_y_sincos_rotate(model, sine, cosine, turned);
 }
 ```

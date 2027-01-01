@@ -24,9 +24,9 @@ project by itself, and only lists the other entries of Changed and Removed.
   `<mm/overlay.h>`, `saturn_overlay_file`, #1267): a program that keeps what a load reads together in a file of its own
   puts the overlay there, packed or not, writes it into the region and has it checked as `overlay_load()` checks its
   own. The build gives the overlay's file for a command of the program's to take.
-- **A sine and cosine between the table's steps** (`fix16_sin_lerp`, `fix16_cos_lerp`, `fix16_sincos_lerp`, gamemath,
-  #1268): at most 1.70 steps of 1/65536 from the true value where `fix16_sin` is up to 396, with the same 4 KB table, for
-  a turn that moves slowly. Slower than `fix16_sincos_trunc`, which needs 32 KB.
+- **A fine sine and cosine from the small table** (`fix16_sin_fine`, `fix16_cos_fine`, `fix16_sincos_fine`, gamemath,
+  #1268, #1272): at most 1.96 steps of 1/65536 from the true value where `fix16_sin` is up to 396, with the same 4 KB
+  table, for a turn that moves slowly. Inline, and on the emulator faster than `fix16_sincos_trunc`, which needs 32 KB.
 - **A fix16 division by a constant** (`fix16_div_const`, `<gamemath/fix16.h>`, #1269): `fix16_div`'s word for every
   dividend whose quotient fits, by one or two products, without the division unit or libgcc, in C and C++, so an interrupt
   handler may use it too. A divisor that isn't a constant doesn't build. Where the quotient doesn't fit (a divisor nearer 0
