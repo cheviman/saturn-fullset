@@ -61,6 +61,29 @@ square_make(void)
 `LINK_TYPE_JUMP_ASSIGN`. libmic3d writes it so, whatever a mesh says: the only other thing the field can do is leave a
 face out of the picture, with `LINK_TYPE_SKIP_ASSIGN`.
 
+## A face painted on another
+
+A window on a wall or a stripe on a box is a face in the plane of another, and the sort has to leave it on top. Each
+face goes in one of the sort's lists by its `sort_type`: `SORT_TYPE_MIN` takes its nearest corner, `SORT_TYPE_MAX` its
+farthest, and `SORT_TYPE_CENTER` the mean of its first and third. In the same list, the face that comes first in the
+mesh is on top.
+
+So the painted face goes first with `SORT_TYPE_MIN`, and the one under it takes `SORT_TYPE_MAX`:
+
+```c
+#include <mic3d.h>
+
+// Points 0 to 3 are the window's corners, and 4 to 7 the wall's
+static const polygon_t wall_polygons[2] = {
+	{ .flags = { .sort_type = SORT_TYPE_MIN }, .indices = { .p = { 0, 1, 2, 3 } } }, // the window: on top
+	{ .flags = { .sort_type = SORT_TYPE_MAX }, .indices = { .p = { 4, 5, 6, 7 } } }  // the wall, under it
+};
+```
+
+With `SORT_TYPE_CENTER` on both, the window is hidden from some sides, more of them the farther it is from the wall's
+middle. The wall with `SORT_TYPE_MAX` counts as far as its farthest corner, so what is just behind a big one can show
+over it: make the wall of smaller faces there.
+
 ## Starting it
 
 The program gives the library its memory, and it is taken only once.

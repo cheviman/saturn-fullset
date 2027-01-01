@@ -105,15 +105,22 @@ typedef struct {
     uint16_t head;
 } __aligned(2) sort_list_t;
 
-/** The criterion used to order faces for drawing. */
+/** The depth render_mesh_xform sorts a face by, from its corners' sort lists.
+ * Of two faces of a mesh in the same list, the one that comes first in the mesh
+ * is drawn last, so it is on top. For a face painted on another, as a window on
+ * a wall: the painted one before the wall in the mesh with SORT_TYPE_MIN, and
+ * the wall with SORT_TYPE_MAX, so it is never in a farther list than the wall
+ * (#1273) */
 typedef enum sort_type {
-    /** Sorts faces by back-face removal order. */
+    /** No rule of its own: the face is sorted as with SORT_TYPE_CENTER. It
+     * isn't the depth of the face before, which is model_draw's
+     * MODEL_DEPTH_PREVIOUS (mic3d/model_draw.h). */
     SORT_TYPE_BFR,
-    /** Sorts faces by the minimum depth of their vertices. */
+    /** Sorts the face by its nearest corner. */
     SORT_TYPE_MIN,
-    /** Sorts faces by the maximum depth of their vertices. */
+    /** Sorts the face by its farthest corner. */
     SORT_TYPE_MAX,
-    /** Sorts faces by the center depth of their vertices. */
+    /** Sorts the face by the mean of its first and third corners. */
     SORT_TYPE_CENTER
 } sort_type_t;
 

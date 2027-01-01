@@ -201,7 +201,7 @@ Its own camera, fixed point (places 24.8, turns 2.14) and memory; no `mic3d_init
 - `light_id_t` — `uint8_t`; light index.
 - `light_flat_rule_t` — `LIGHT_FLAT_RULE_SUM`, `LIGHT_FLAT_RULE_ONE_LEVEL`.
 - `sort_list_t` — Linked list head: `uint16_t head`.
-- `sort_type_t` — `SORT_TYPE_BFR`, `SORT_TYPE_MIN`, `SORT_TYPE_MAX`, `SORT_TYPE_CENTER`.
+- `sort_type_t` — the depth a face is sorted by: `SORT_TYPE_MIN` its nearest corner, `SORT_TYPE_MAX` its farthest, `SORT_TYPE_CENTER` the mean of its first and third, `SORT_TYPE_BFR` the same as `SORT_TYPE_CENTER`. At one depth the face that comes first in the mesh is on top. A face painted on another goes before it with `SORT_TYPE_MIN`, and the one under it takes `SORT_TYPE_MAX`.
 - `read_dir_t` — `READ_DIR_NORMAL`, `READ_DIR_H`, `READ_DIR_V`, `READ_DIR_HV`.
 - `plane_type_t` — `PLANE_TYPE_SINGLE`, `PLANE_TYPE_DOUBLE`.
 - `command_type_t` — `COMMAND_TYPE_SPRITE`, `COMMAND_TYPE_SCALED_SPRITE`, `COMMAND_TYPE_DISTORTED_SPRITE`, `COMMAND_TYPE_POLYGON`, `COMMAND_TYPE_POLYLINE`, `COMMAND_TYPE_LINE`.
