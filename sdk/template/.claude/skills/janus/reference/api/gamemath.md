@@ -220,6 +220,9 @@ an operand.
 - `fix16_cos(angle)` — cosine from same table.
 - `fix16_tan(angle)` — sine / cosine via DIVU. **Not from interrupt handlers.**
 - `fix16_sincos(angle, *sin, *cos)` — both at once from the table.
+- `fix16_sin_lerp(angle)`, `fix16_cos_lerp(angle)`, `fix16_sincos_lerp(angle, *sin, *cos)` — on the line between the
+  same table's entries, within 1.70/65536 (the three above: 396); ~98 cycles the pair, more than `fix16_sincos_trunc`
+  (~77) but without its 32 KB. **For a slow turn** take one of the two.
 - `fix16_atan2(y, x)` — angle of point (x, y), within 0.8 of `angle_t` unit. **Uses DIVU.**
 
 ## Trigonometry — Truncated Tables (fix16_trig_trunc.h)

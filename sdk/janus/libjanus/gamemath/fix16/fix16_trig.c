@@ -153,3 +153,75 @@ fix16_atan2(fix16_t y, fix16_t x)
 
     return (angle_t)(uint16_t)angle;
 }
+
+/* The angle's bits under the table's index: the weight of the entry above, 0 to 63 (#1268). */
+#define SIN_LERP_WEIGHT_BITS    (16 - FIX16_LUT_SIN_TABLE_SHIFT)
+/* The weight is taken times 4, so that the product's fraction is 8 bits: SH-2 has no barrel shifter, and shifts 8 bits
+ * in one instruction (shlr8) where 6 take several. The angle times 4 keeps those bits in its low byte. */
+#define SIN_LERP_SCALE_BITS     (8 - SIN_LERP_WEIGHT_BITS)
+#define SIN_LERP_FRACTION_BITS  (SIN_LERP_WEIGHT_BITS + SIN_LERP_SCALE_BITS)
+#define SIN_LERP_WEIGHT_MASK    (((1UL << SIN_LERP_WEIGHT_BITS) - 1) << SIN_LERP_SCALE_BITS)
+/* Half of the dropped fraction, added so the result is the nearest. */
+#define SIN_LERP_HALF           (1 << (SIN_LERP_FRACTION_BITS - 1))
+/* The table is read by byte offset: the angle's top 10 bits times the 4 bytes of an entry, one shift and one mask. */
+#define SIN_LERP_OFFSET_SHIFT   (SIN_LERP_WEIGHT_BITS - 2)
+#define SIN_LERP_OFFSET_MASK    ((FIX16_LUT_SIN_TABLE_COUNT - 1) * sizeof(fix16_t))
+/* A quarter turn of the table, in bytes: cos(x) = sin(x + a quarter turn), with the sine's weight. */
+#define SIN_LERP_QUARTER_OFFSET ((FIX16_LUT_SIN_TABLE_COUNT / 4) * sizeof(fix16_t))
+
+/* The value on the line between the table's entry at offset and the next one, weight 256ths of the way, rounded to the
+ * nearest. Neighbouring entries differ by 403 at most and the weight is 252 at most, so the product is a 16x16 one
+ * (muls.w) and the step from the entry below fits 16 bits: the shift is unsigned (a signed one by 8 is a call to
+ * libgcc) and the cast to 16 bits gives the sign back. The product cut down instead would be a constant's load and an
+ * add shorter for each value, and 2.19 steps away from the true sine instead of 1.70 (the table's entries are cut
+ * toward zero). */
+static inline fix16_t __always_inline
+_lerp(uint32_t offset, int16_t weight)
+{
+    const uint8_t * const table = (const uint8_t *)_lut_brads_sin;
+    const fix16_t below = *(const fix16_t *)(table + offset);
+    const fix16_t above = *(const fix16_t *)(table + ((offset + sizeof(fix16_t)) & SIN_LERP_OFFSET_MASK));
+    const int32_t product = (int16_t)(above - below) * weight;
+
+    return below + (int16_t)((uint32_t)(product + SIN_LERP_HALF) >> SIN_LERP_FRACTION_BITS);
+}
+
+/* The byte offset of the entry below the angle's 16 bits a, and the weight of the one above it. */
+static inline uint32_t __always_inline
+_lerp_offset(uint32_t a)
+{
+    return (a >> SIN_LERP_OFFSET_SHIFT) & SIN_LERP_OFFSET_MASK;
+}
+
+static inline int16_t __always_inline
+_lerp_weight(uint32_t a)
+{
+    return (int16_t)((a << SIN_LERP_SCALE_BITS) & SIN_LERP_WEIGHT_MASK);
+}
+
+fix16_t
+fix16_sin_lerp(angle_t angle)
+{
+    const uint32_t a = (uint16_t)angle;
+
+    return _lerp(_lerp_offset(a), _lerp_weight(a));
+}
+
+fix16_t
+fix16_cos_lerp(angle_t angle)
+{
+    const uint32_t a = (uint16_t)angle;
+
+    return _lerp((_lerp_offset(a) + SIN_LERP_QUARTER_OFFSET) & SIN_LERP_OFFSET_MASK, _lerp_weight(a));
+}
+
+void
+fix16_sincos_lerp(angle_t angle, fix16_t *result_sin, fix16_t *result_cos)
+{
+    const uint32_t a = (uint16_t)angle;
+    const uint32_t offset = _lerp_offset(a);
+    const int16_t weight = _lerp_weight(a);
+
+    *result_sin = _lerp(offset, weight);
+    *result_cos = _lerp((offset + SIN_LERP_QUARTER_OFFSET) & SIN_LERP_OFFSET_MASK, weight);
+}
