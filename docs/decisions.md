@@ -18819,6 +18819,23 @@ The programs are the same byte for byte on the three systems.
 - **Failing as before**: `notify_lost.py` (cheviman/saturn-chevoz#388), `bus_timing.py` (cheviman/saturn-chevoz#349), 6 of
   `sgl_math.py`'s 30 rows (#1254), and `mic3d_dual`'s hashes of the console (#1256). `docs/build.py` has no Doxygen on the Mac.
 
+### The heavy test of round n39 (01-01-2027)
+
+6988fbaf3 against 7cf0a188e, both on saturn-chevoz 4f73fc5a, on Windows, with the builds and the checks on Linux and macOS.
+The programs are the same byte for byte on the three systems.
+
+- **1,154 programs in both, 1,200 frames each**: 937 the same, 5 the same pictures at other frames, 212 with other pictures, and
+  2 new. The 217 were set beside n38's, built again, whose hashes are the ones kept. Of each, the frame whose two pictures
+  stay longest was compared. They are the registers of an assert's screen (the libraries' addresses moved), times a program
+  prints or shows as a colour, controls, frames cut by time (1 to 4), and what the round changed: `mic3d_textures`'s missing
+  texture is there (#1264), `input` has the typed character's cells (#1260), `mic3d_bones` its line `nearer` and
+  `draw_list_run_arrays`, which draws the same figure, its flagged faces nearer (#1266). None is a fault.
+- **The checks**: 346 of the 348 commands of Windows and the 85 of `ci_checks.py` pass, and 50 on Linux. On macOS 48 of 50: the
+  other two are `docs/build.py`, with no Doxygen there. **Failing as before**: `bus_timing.py` (cheviman/saturn-chevoz#349:
+  its rows move with where each case starts) and `mic3d_dual`'s hashes of the console (#1256).
+- **Mended in the checks**: `sgl_list.py` on the native ran its 74 discs one after another, each to its last frame: 35 minutes
+  and, with `--wrong`, 60. They run at once and stop on the program's last line: 5 minutes each (#612, #621).
+
 ### A character drawn for a model's face, --bake (#699, 29-12-2026)
 
 - **Off by default** (Sebas): `satasset mesh --bake`, `BAKE` in `saturn_add_asset`. A textured face whose texture coordinates
@@ -19034,3 +19051,12 @@ The programs are the same byte for byte on the three systems.
   and size measured. Under 32.0 the scaled path stays, bit for bit.
 - `//?` `fix16_div`'s cycles beside `fix16_div_const`'s: the native doesn't charge the division unit's 39 cycles
   (saturn-chevoz#217), so there the constant's looks the slower one. For the console.
+
+### chevoz's window against its design, screen by screen (cheviman/saturn-chevoz#137, 31-12-2026)
+
+- Every screen was captured from the real window and set beside its frame of the design. The small differences were mended.
+- **Kept on purpose**: the emulator's name as the brand; no letter spacing (ImGui has none); LB and RB both right of the
+  pause guide's tabs, so that they don't move under the pointer without a pad; eight fixed slots that scroll; the text of the
+  cards at 12 and not 11, to be read (cheviman/saturn-chevoz#371); the picture edge to edge under the bar;
+  no SAROO marks in the gallery; the bindings by the pad's own names.
+- The first screen has no frame in the design yet: what the window shows is the reference.
