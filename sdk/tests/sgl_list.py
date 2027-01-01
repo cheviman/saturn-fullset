@@ -4,9 +4,11 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.28.0
+Version:      0.29.0
 Created:      30-11-2026
-Modified:     29-12-2026 (0.28.0: list_near_key.txt replayed, #1056),
+Modified:     01-01-2027 (0.29.0: the native's discs run at once, in threads (--jobs), and stop on the program's last
+              line, #612, #621),
+              29-12-2026 (0.28.0: list_near_key.txt replayed, #1056),
               29-12-2026 (0.27.0: list_far_calls.txt, list_least_z.txt and list_near_out.txt replayed, #1056),
               29-12-2026 (0.26.0: list_dirs.txt's 128 calls replayed in place of the ones made from list_corners.txt
               by sprite.md's sentence, #549),
@@ -2934,10 +2936,27 @@ def mic3d_host_sources(args):
 	return [str(Path(args.mic3d) / "model_draw.c")]
 
 
+# What every program of sgl_list prints last: the emulator stops there, and the frames given are only a limit (#621).
+DONE_LINE = "done"
+
+
+def native_text(run, folder, name, label, frames):
+	"""What sgl_list_<name>.cue's master prints on the native until DONE_LINE, or None, said, where the emulator fails."""
+	from sci_out import parse_sci_out
+
+	out = folder / f"sci-{name}.txt"
+	r = subprocess.run([str(run.path), str(folder / "build" / f"sgl_list_{name}.cue"), str(frames), run.bios,
+		"--sci-out", str(out), "--sci-until", DONE_LINE], capture_output=True, text=True)
+	if r.returncode or not out.is_file():
+		print(f"FAIL {label}: the emulator ended with code {r.returncode}\n{r.stderr[-1000:]}")
+		return None
+	return bytes(byte for (_f, cpu, _c, byte) in parse_sci_out(out) if cpu == "master").decode("ascii", "replace")
+
+
 def run_native(args, folder):
 	import buildlog
 	import framecheck
-	from sci_out import parse_sci_out, read_cache
+	from sci_out import read_cache
 
 	run = framecheck.resolve_run(args)
 	print(f"emulator: {run}")
@@ -2981,24 +3000,22 @@ def run_native(args, folder):
 			print(buildlog.command_failure(cmd, r))
 			return 1
 
-	bad = check_left(left_totals(writers.values()), native=True)
-	for name, writer in writers.items():
+	def one_disc(item):
+		name, writer = item
 		# A frame for each case and value the program tries, with its own, plus the boot and the serial output.
 		frames = SAFETY_FRAMES + sum((c.cases - c.turn_cases) * (FRAMES + 4) + c.turn_cases + c.values // SWEEP_FRAME * 2
 			for c in writer.counts.values())
-		out = folder / f"sci-{name}.txt"
-		r = subprocess.run([str(run.path), str(folder / "build" / f"sgl_list_{name}.cue"), str(frames), run.bios,
-			"--sci-out", str(out)], capture_output=True, text=True)
-		if r.returncode or not out.is_file():
-			print(f"FAIL {name}: the emulator ended with code {r.returncode}\n{r.stderr[-1000:]}")
-			bad += 1
-			continue
-		text = bytes(byte for (_f, cpu, _c, byte) in parse_sci_out(out) if cpu == "master").decode("ascii", "replace")
-		print(f"-- {name}, {frames} frames")
+		text = native_text(run, folder, name, name, frames)
+		if text is None:
+			return 1
+		print(f"-- {name}, {frames} frames at most")
 		for line in [line for line in text.splitlines() if line.startswith("DIFF")][:args.errors]:
 			print(line)
-		bad += check_output(text, [writer], args.wrong)
-	bad += run_late(run, folder)
+		return check_output(text, [writer], args.wrong)
+
+	bad = check_left(left_totals(writers.values()), native=True)
+	bad += sum(pieces.run("sgl_list discs", writers.items(), one_disc, args.jobs))
+	bad += run_late(args, run, folder)
 	bad += run_negative_native(args, run, folder)
 	return bad
 
@@ -3160,24 +3177,19 @@ def run_negative_pc(args, folder, libsgl, includes, gamemath):
 
 def run_negative_native(args, run, folder):
 	"""negative.c's discs on the native, and its controls, which must fail."""
-	from sci_out import parse_sci_out
-
 	rule = negative_rule(args.spec)
 	first = NEGATIVE_RUNS[0]
-	discs = [(r[0], r, True) for r in NEGATIVE_RUNS] + [(c, first, False) for c in NEGATIVE_CONTROLS]
-	bad = 0
-	for name, negative_run, passes in discs:
-		out = folder / f"sci-negative-{name}.txt"
-		r = subprocess.run([str(run.path), str(folder / "build" / f"sgl_list_negative_{name}.cue"), str(SAFETY_FRAMES),
-			run.bios, "--sci-out", str(out)], capture_output=True, text=True)
-		if r.returncode or not out.is_file():
-			print(f"FAIL negative: {name}: the emulator ended with code {r.returncode}\n{r.stderr[-1000:]}")
-			bad += 1
-			continue
-		text = bytes(byte for (_f, cpu, _c, byte) in parse_sci_out(out) if cpu == "master").decode("ascii", "replace")
+
+	def one_disc(disc):
+		name, negative_run, passes = disc
+		text = native_text(run, folder, f"negative_{name}", f"negative: {name}", SAFETY_FRAMES)
+		if text is None:
+			return 1
 		problems, tables, words = check_negative(text, negative_run, rule)
-		bad += print_negative(name, problems, tables, words, passes, args.errors)
-	return bad
+		return print_negative(name, problems, tables, words, passes, args.errors)
+
+	return sum(pieces.run("sgl_list negative discs",
+		[(r[0], r, True) for r in NEGATIVE_RUNS] + [(c, first, False) for c in NEGATIVE_CONTROLS], one_disc, args.jobs))
 
 
 # The late frame (#510, sgl_list/late.c): spec/sgl/system.md's run of "A slSynch that returns at once", on the native.
@@ -3242,31 +3254,24 @@ def check_late(text):
 	return problems
 
 
-def run_late(run, folder):
+def run_late(args, run, folder):
 	"""late.c's disc and its two controls on the native: the disc must pass and each control fail."""
-	from sci_out import parse_sci_out
-
-	bad = 0
-	for name, passes in LATE_DISCS:
-		out = folder / f"sci-{name}.txt"
-		r = subprocess.run([str(run.path), str(folder / "build" / f"sgl_list_{name}.cue"), str(SAFETY_FRAMES), run.bios,
-			"--sci-out", str(out)], capture_output=True, text=True)
-		if r.returncode or not out.is_file():
-			print(f"FAIL {name}: the emulator ended with code {r.returncode}\n{r.stderr[-1000:]}")
-			bad += 1
-			continue
-		text = bytes(byte for (_f, cpu, _c, byte) in parse_sci_out(out) if cpu == "master").decode("ascii", "replace")
+	def one_disc(disc):
+		name, passes = disc
+		text = native_text(run, folder, name, name, SAFETY_FRAMES)
+		if text is None:
+			return 1
 		problems = check_late(text)
 		if passes:
 			for problem in problems:
 				print(f"DIFF {name} {problem}")
 			print(f"{'FAIL' if problems else 'ok  '} {name}: {LATE_FRAMES} frames, the late ones {LATE[0]} and {LATE[1]}, "
 				f"{len(problems)} differences")
-			bad += bool(problems)
-		else:
-			print(f"{'ok  ' if problems else 'FAIL'} control {name}: " + (problems[0] if problems else "nothing differs"))
-			bad += not problems
-	return bad
+			return int(bool(problems))
+		print(f"{'ok  ' if problems else 'FAIL'} control {name}: " + (problems[0] if problems else "nothing differs"))
+		return int(not problems)
+
+	return sum(pieces.run("sgl_list late discs", LATE_DISCS, one_disc, args.jobs))
 
 
 # model_draw.c's texts two of the controls change.
