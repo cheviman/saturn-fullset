@@ -21,9 +21,9 @@ uint32_pow2_round_next AD3705C5
 uint64_sqrt 70AE97FB
 lcg_next 078903F3
 fix16_vec2_dot 00514E49
-fix16_vec2_normalize 47874E79
+fix16_vec2_normalize EA92891F
 fix16_vec3_dot B0E3D7FD
-fix16_vec3_length A774F826
+fix16_vec3_length 47A22D77
 fix16_vec3_normalize 0559055C
 fix16_vec3_normalize_start_end 2A4B170D
 fix16_vec3_normalize_newton2 8E8D0BCE
@@ -37,7 +37,7 @@ fix16_mat43_mul 6FD6AC84
 fix16_mat43_invert FEFE070A
 fix16_mat43_lookat 08FF9147
 fix16_mat43_stack 3C879663
-fix16_vec4 2C3D33E6
+fix16_vec4 5B701588
 fix16_mat44_mul 2F1B1E32
 math3d_view_point_project F9BF3CC4
 rgb1555 399B2045
