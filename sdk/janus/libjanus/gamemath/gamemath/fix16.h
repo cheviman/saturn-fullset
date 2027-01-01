@@ -469,6 +469,8 @@ extern bool fix16_overflow_sub(fix16_t a, fix16_t b, fix16_t *diff);
 ///
 /// @note It divides with the DIVU: not from an interrupt handler (cpu/divu.h says who may, #765).
 ///
+/// When the divisor is a constant, use @ref fix16_div_const, the same word by products, with no DIVU (#1269).
+///
 /// @param dividend Operand.
 /// @param divisor  Operand.
 ///
@@ -637,6 +639,183 @@ constexpr inline int16_t fix16_t::to_int() const { return (value / 65536); }
 
 inline size_t fix16_t::to_string(char* buffer, int32_t decimals) const { return fix16_str(*this, buffer, decimals); }
 #endif /* __cplusplus */
+
+/* fix16_div_const (#1269), below: q = trunc(dividend x 65536 / D) for a constant D, as a product of the magnitudes.
+ *
+ * With m = |D|, n = |dividend| (0 to 2^31), k = the lesser of 16 and the trailing zeros of m, d = m >> k and
+ * p = 65536 >> k: 65536 / m = p / d. The magnitude of the quotient is floor(n x p / d), taken as
+ * floor(n x M / 2^s) for one of four (M, s), chosen at compile time:
+ *   1. d = 1:                M = p, s = 0: a shift to the left.
+ *   2. d a power of two:     M = 1, s = log2 d: a shift to the right.
+ *   3. p = 1 (D is whole):   M = ceil(2^(31 + L) / d), s = 31 + L, L = the bits of d - 1 (d <= 2^L): M < 2^32.
+ *   4. else (D has a fraction, and then d is odd): M = ceil(p x 2^64 / d), s = 64, three words.
+ * Exact for every n: with e = M x m - 2^(s + 16), 0 <= e < m, n x M / 2^s = n x 65536 / m + n x e / (m x 2^s), and
+ * the fraction of n x 65536 / m is at most (m - g) / m, g = gcd(65536, m) = 2^k. So the floor is kept while
+ * n x e < g x 2^s, that is n x (M x d - p x 2^s) < 2^s. In 3, M x d - 2^s < d <= 2^L and n <= 2^31. In 4,
+ * M x d - p x 2^64 < d <= 2^31 and n <= 2^31: under 2^62. 1 and 2 have e = 0. The sign is applied after, so the
+ * quotient is cut toward zero, as the DIVU cuts it. sdk/tests/fix16_div_const checks the inequality over the
+ * constants these macros give, and the quotient of every dividend on the PC. */
+#define __FIX16_DC_M(D)		(((D) < 0) ? (uint32_t)(0U - (uint32_t)(D)) : (uint32_t)(D))
+#define __FIX16_DC_K(D)		((__builtin_ctz(__FIX16_DC_M(D)) < 16) ? __builtin_ctz(__FIX16_DC_M(D)) : 16)
+#define __FIX16_DC_ODD(D)	((uint32_t)(__FIX16_DC_M(D) >> __FIX16_DC_K(D)))
+#define __FIX16_DC_P(D)		((uint32_t)(0x10000U >> __FIX16_DC_K(D)))
+#define __FIX16_DC_POW2(D)	((__FIX16_DC_ODD(D) & (__FIX16_DC_ODD(D) - 1U)) == 0U)
+#define __FIX16_DC_LOG2(D)	(__builtin_ctz(__FIX16_DC_ODD(D)))
+/* The | 1 keeps __builtin_clz from 0 where d = 1, an arm not taken */
+#define __FIX16_DC_L(D)		(32 - __builtin_clz((__FIX16_DC_ODD(D) - 1U) | 1U))
+#define __FIX16_DC_M3(D)									\
+	((uint32_t)((((uint64_t)1 << (31 + __FIX16_DC_L(D))) + __FIX16_DC_ODD(D) - 1U) / __FIX16_DC_ODD(D)))
+/* 4's M: p / d its first word, and (p % d) x 2^64 / d by two divisions, plus one, the remainder never 0 (d is odd
+ * and over 1). These divisions are the compiler's, of constants */
+#define __FIX16_DC_I(D)		((uint32_t)(__FIX16_DC_P(D) / __FIX16_DC_ODD(D)))
+#define __FIX16_DC_R(D)		((uint64_t)(__FIX16_DC_P(D) % __FIX16_DC_ODD(D)) << 32)
+#define __FIX16_DC_F(D)										\
+	((((__FIX16_DC_R(D) / __FIX16_DC_ODD(D)) << 32) |					\
+	    (((__FIX16_DC_R(D) % __FIX16_DC_ODD(D)) << 32) / __FIX16_DC_ODD(D))) + 1U)
+
+/* The magnitude's quotient, its low 32 bits. A macro and not a function, so that every count of the shifts is a
+ * constant at any -O: by a variable the SH-2 would shift by a call into libgcc */
+#define __FIX16_DC_MAG(n, D)										\
+	((__FIX16_DC_ODD(D) == 1U) ? ((n) << (16 - __FIX16_DC_K(D))) :					\
+	    __FIX16_DC_POW2(D) ? ((n) >> __FIX16_DC_LOG2(D)) :						\
+	    (__FIX16_DC_P(D) == 1U) ? (__fix16_dc_high((n), __FIX16_DC_M3(D)) >> (__FIX16_DC_L(D) - 1)) :	\
+	    (((n) * __FIX16_DC_I(D)) + __fix16_dc_high3((n), (uint32_t)(__FIX16_DC_F(D) >> 32),		\
+	        (uint32_t)__FIX16_DC_F(D))))
+
+/* The high 32 bits of the unsigned 64-bit product: dmulu.l's MACH */
+__BEGIN_ASM
+static inline uint32_t __always_inline
+__fix16_dc_high(uint32_t n, uint32_t m)
+{
+#if defined(__sh__)
+    __register uint32_t out;
+
+    __declare_asm("\tdmulu.l %[n], %[m]\n"
+                  "\tsts mach, %[out]\n"
+                  /* Output */
+                  : [out] "=r" (out)
+                  /* Input */
+                  : [n] "r" (n),
+                    [m] "r" (m)
+                  : "macl", "mach");
+
+    return out;
+#else
+    return (uint32_t)(((uint64_t)n * m) >> 32);
+#endif /* __sh__ */
+}
+
+/* (n x high + the high word of n x low) >> 32: two dmulu.l and the carry between them */
+static inline uint32_t __always_inline
+__fix16_dc_high3(uint32_t n, uint32_t high, uint32_t low)
+{
+#if defined(__sh__)
+    __register uint32_t out;
+    __register uint32_t carried;
+    __register uint32_t sum;
+
+    __declare_asm("\tdmulu.l %[n], %[low]\n"
+                  "\tsts mach, %[carried]\n"
+                  "\tdmulu.l %[n], %[high]\n"
+                  "\tsts macl, %[sum]\n"
+                  "\tsts mach, %[out]\n"
+                  "\tclrt\n"
+                  "\taddc %[carried], %[sum]\n"
+                  "\tmovt %[sum]\n"
+                  "\tadd %[sum], %[out]\n"
+                  /* Output */
+                  : [out] "=&r" (out),
+                    [carried] "=&r" (carried),
+                    [sum] "=&r" (sum)
+                  /* Input */
+                  : [n] "r" (n),
+                    [high] "r" (high),
+                    [low] "r" (low)
+                  : "macl", "mach", "t");
+
+    return out;
+#else
+    return (uint32_t)((((uint64_t)n * high) + (((uint64_t)n * low) >> 32)) >> 32);
+#endif /* __sh__ */
+}
+__END_ASM
+
+/* The body C and C++ share: a is the dividend's 32 bits, D the divisor's as a constant expression, and s, n and q
+ * the names it takes */
+#define __FIX16_DIV_CONST_BODY(a, D, s, n, q)								\
+	const uint32_t s = (uint32_t)((int32_t)(a) >> 31);							\
+	const uint32_t n = ((uint32_t)(a) ^ s) - s;								\
+	const uint32_t q = (__FIX16_DC_MAG(n, D) ^ s) - s;
+
+/// @brief @ref fix16_div by a constant divisor, by products, without the division unit: the same word as
+/// fix16_div(dividend, divisor) for every dividend whose quotient fits, cut toward zero (-7.0 / 2.0 = -3.5, and a
+/// quotient under one step is 0, on either side).
+///
+/// @details The divisor is a fix16, as fix16_div's: in C, FIX16(3.0) or another constant expression (a \#define, an
+/// enum), and 3 alone is three steps of 1/65536; in C++ any constant fix16_t, constexpr variables too. A divisor
+/// that isn't one, or 0, doesn't build, at any -O. A const variable of a C function isn't a constant expression:
+/// GCC knows it only when it optimizes, so it builds with -Os or -O2 and not with -O0. The compiler
+/// makes the reciprocal, so there is no table, no call to libgcc and no register of the DIVU: an interrupt handler
+/// may divide with it (#765).
+///
+/// **When the quotient doesn't fit** in a fix16, possible only for a divisor nearer 0 than 1.0: fix16_div
+/// saturates, this doesn't. It gives the low 32 bits of the exact quotient (fix16_div_const(FIX16(30000.0),
+/// FIX16(0.1)) is not the largest fix16). -32768.0 by -1.0 wraps to -32768.0 in both.
+///
+/// **Cost** on the emulator (sdk/tests/fix16_div_const, which prints them), cycles a call beyond an empty loop:
+/// 6 to 9 by 1.0, -1.0, 2.0, -32768.0 and one step, 14 to 17 by the other whole divisors, 24 to 29 by one with a
+/// fraction. fix16_div's figure there is 9, but the emulator doesn't charge the division unit's 39 cycles
+/// (saturn-chevoz#217), which on the console its read of the quotient waits. //? not measured on the console
+///
+/// @param dividend The dividend, evaluated once.
+/// @param divisor  The divisor, a constant, not 0.
+///
+/// @returns The quotient.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_t third = fix16_div_const(FIX16(10.0), FIX16(3.0));
+/// fix16_t columns = fix16_div_const(FIX16(320.0), FIX16(2.5));
+/// @endcode
+///
+/// @code{.cxx}
+/// constexpr fix16_t aspect = 2.5_fp;
+/// fix16_t width = fix16_div_const(100.0_fp, aspect);
+/// @endcode
+#if !defined(__cplusplus)
+#define fix16_div_const(dividend, divisor) __FIX16_DIV_CONST((dividend), (divisor), __COUNTER__)
+#define __FIX16_DIV_CONST(dividend, divisor, id) __FIX16_DIV_CONST_(dividend, divisor, id)
+#define __FIX16_DIV_CONST_(dividend, divisor, id)							\
+	__extension__ ({										\
+		_Static_assert(__builtin_constant_p(divisor),						\
+		    "fix16_div_const: the divisor isn't a constant (fix16_div divides by a variable)");	\
+		_Static_assert(__builtin_choose_expr(__builtin_constant_p(divisor), (divisor), 1) != 0,	\
+		    "fix16_div_const: the divisor is 0");						\
+		const fix16_t __fix16_dc_a##id = (dividend);						\
+		__FIX16_DIV_CONST_BODY(__fix16_dc_a##id,						\
+		    (int32_t)__builtin_choose_expr(__builtin_constant_p(divisor), (divisor), 1),	\
+		    __fix16_dc_s##id, __fix16_dc_n##id, __fix16_dc_q##id)				\
+		(fix16_t)((((int32_t)__builtin_choose_expr(__builtin_constant_p(divisor), (divisor), 1)) < 0) ? \
+		    (0U - __fix16_dc_q##id) : __fix16_dc_q##id);					\
+	})
+#else
+extern "C++" {
+template <int32_t D>
+static inline fix16_t __always_inline
+__fix16_div_const(fix16_t dividend)
+{
+    static_assert(D != 0, "fix16_div_const: the divisor is 0");
+
+    __FIX16_DIV_CONST_BODY(dividend.value, D, sign, magnitude, quotient)
+
+    return fix16_t{static_cast<int32_t>((D < 0) ? (0U - quotient) : quotient)};
+}
+} /* extern "C++" */
+
+/* A template's argument: a divisor that isn't a constant expression is an error at any -O, and a constexpr call such
+ * as FIX16's is worked out by the compiler also at -O0 */
+#define fix16_div_const(dividend, divisor) (__fix16_div_const<static_cast<int32_t>(divisor)>(dividend))
+#endif /* !__cplusplus */
 
 /// @}
 
