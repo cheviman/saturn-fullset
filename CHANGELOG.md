@@ -24,6 +24,13 @@ project by itself, and only lists the other entries of Changed and Removed.
   `<mm/overlay.h>`, `saturn_overlay_file`, #1267): a program that keeps what a load reads together in a file of its own
   puts the overlay there, packed or not, writes it into the region and has it checked as `overlay_load()` checks its
   own. The build gives the overlay's file for a command of the program's to take.
+- **A sine and cosine between the table's steps** (`fix16_sin_lerp`, `fix16_cos_lerp`, `fix16_sincos_lerp`, gamemath,
+  #1268): at most 1.70 steps of 1/65536 from the true value where `fix16_sin` is up to 396, with the same 4 KB table, for
+  a turn that moves slowly. Slower than `fix16_sincos_trunc`, which needs 32 KB.
+- **A fix16 division by a constant** (`fix16_div_const`, `<gamemath/fix16.h>`, #1269): `fix16_div`'s word for every
+  dividend whose quotient fits, by one or two products, without the division unit or libgcc, in C and C++, so an interrupt
+  handler may use it too. A divisor that isn't a constant doesn't build. Where the quotient doesn't fit (a divisor nearer 0
+  than 1.0) it wraps and doesn't saturate.
 - **A matrix's inverse by elimination** (`fix16_mat43_elimination_invert`, gamemath, #1254), beside the one by cofactors: it
   works out no determinant, so it takes scaled matrices whose determinant doesn't fit fix16. 36 divisions for 9.
 - **How many times the DMA queue has been sent** (`vdp_dma_sent_count_get`, `vdp.h`, #1264): what tells a program that a
@@ -817,6 +824,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Changed
 
+- **gamemath: the vector lengths past 32.0 are the exact root's floor, and faster** (`fix16_vec2_length`,
+  `fix16_vec3_length`, `fix16_vec4_length`, #1270): they were up to about 3,000 steps of 1/65536 short near 32767.0. Under
+  32.0 they give the same bits. What a program may see: `.length()` of the C++ vectors, and a sound's place
+  (`scsp_place_*`) when a source is 32.0 or more away on an axis.
 - **`BONES_FACE_NEARER()` counts when a model is drawn into a scene**, as it does alone (`mic3d/bones.h`, #1266): grounds and
   faces that cross the near side too. A program whose flagged faces were in a scene gets another picture; one that moved
   its other faces further to make up for it takes that out.

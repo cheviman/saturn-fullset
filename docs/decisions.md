@@ -19021,3 +19021,16 @@ The programs are the same byte for byte on the three systems.
   (1,190 words in 453 of 1,006 matrices); and in `slLookAt` the root, always even, and the divisions by 0. The turns and the
   move are gamemath's.
 - `//?` Measured on the native emulator only.
+
+### gamemath: a finer sine, a constant's division and the long lengths (#1268, #1269, #1270, 01-01-2027)
+
+- **The interpolated sine saves memory, not time.** On the native the pair takes 98 cycles with its loop, the 32 KB table's 77
+  and the 1024-step table's 53. Its product is rounded, not cut (5 cycles a pair): cut, the error is 2.19 steps and not
+  1.70, because the table's own entries are cut toward zero.
+- **A division by a constant is a macro over the magnitudes' product, and it wraps.** The shifts' counts have to be constants
+  at any -O, or the SH-2 calls libgcc for them; saturating would cost every divisor under 1.0 a compare that `fix16_div`
+  already offers. `operator/` keeps dividing with the division unit.
+- **The lengths past 32.0 replace the old ones instead of standing beside them**: more exact and not slower in every range
+  and size measured. Under 32.0 the scaled path stays, bit for bit.
+- `//?` `fix16_div`'s cycles beside `fix16_div_const`'s: the native doesn't charge the division unit's 39 cycles
+  (saturn-chevoz#217), so there the constant's looks the slower one. For the console.

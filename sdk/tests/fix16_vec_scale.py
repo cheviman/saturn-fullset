@@ -4,7 +4,8 @@ Description:  gamemath's vector scale without libgcc's shifts by a count (#627) 
               sdk/tests/fix16_vec_scale from a reference build of the sdk, runs the disc with --dump and --sci-out,
               and checks that the library's unit vectors (exact and #588's option) and lengths give the same words
               as a copy of them with the scale as it was before #627, over a sweep that reaches every scale (a length
-              scaled down, past 32.0, is #1270's and not compared: fix16_vec_length.py checks it); that the control (the copy with its down scale rounded instead of cut) differs; that no function of the
+              scaled down, past 32.0, is #1270's and not compared: fix16_vec_length.py checks it); that the control (the
+              copy with its down scale rounded instead of cut) differs; that no function of the
               library's scale reaches libgcc's shifts by a count in the ELF while the copy does; and reads the
               cycles of each, before against after, pair by pair.
 Version:      0.2.0

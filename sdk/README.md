@@ -1285,6 +1285,33 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_trig_trunc.py build/sdk
    ```
 
+   gamemath's interpolated sine and cosine test (#1268), [`tests/fix16_sin_lerp`](tests/fix16_sin_lerp): every one of
+   the 65536 angles through `fix16_sin_lerp`, `fix16_cos_lerp` and `fix16_sincos_lerp`, their hashes against the rule's
+   values, the largest error against the true ones (1.70 steps, the table's entry 396.05), and the cycles of the three
+   pairs:
+
+   ```
+   py sdk/tests/fix16_sin_lerp.py build/sdk
+   ```
+
+   gamemath's division by a constant test (#1269), [`tests/fix16_div_const`](tests/fix16_div_const): `fix16_div_const`
+   in C and C++ beside `fix16_div`, its constants proved exact by arithmetic, no call and no division unit in the object
+   code at -O0, -Os and -O2, the divisors that must not build, the cycles, and on the PC all 2^32 dividends of each
+   divisor (`--no-every` leaves those out; it needs a compiler for the PC):
+
+   ```
+   py sdk/tests/fix16_div_const.py build/sdk
+   ```
+
+   gamemath's vector length test (#1270), [`tests/fix16_vec_length`](tests/fix16_vec_length): the root of the 64-bit sum
+   of the squares on the PC against the exact floor, with three broken copies that must fail, the largest error and the
+   cycles of the three lengths by range, before and after, and the disc's words against the PC's (it needs a compiler for
+   the PC):
+
+   ```
+   py sdk/tests/fix16_vec_length.py build/sdk
+   ```
+
    gamemath's entries that take the sine and cosine from the caller (#590),
    [`tests/fix16_rotation_sincos`](tests/fix16_rotation_sincos): `fix16_mat33_x/_y/_z_sincos_rotate`,
    `fix16_mat33_x/_y/_z_rotation_sincos_create`, `fix16_mat33_rotation_sincos_create`,

@@ -31,6 +31,9 @@ divider, which an interrupt handler must not).
 - `fix16_overflow_add(a, b, *sum)` — add with overflow detection; `*sum` unchanged on overflow.
 - `fix16_overflow_sub(a, b, *diff)` — subtract with overflow detection.
 - `fix16_div(dividend, divisor)` — fixed-point divide via DIVU (signed 64/32). **Not from interrupt handlers** (#765). Overflow gives H'7FFFFFFF or H'80000000.
+- `fix16_div_const(dividend, divisor)` — divide by a constant with products: no DIVU, so an interrupt handler may use it.
+  Same word as `fix16_div` where the quotient fits; **wraps, doesn't saturate**, where it doesn't (`|divisor|` < 1.0). In C a
+  `const` variable isn't a constant at `-O0`: use `FIX16(...)` or a `#define`.
 - `fix16_lerp(a, b, t)` — linear interpolation.
 - `fix16_lerp8(a, b, t)` — interpolation with 8-bit fraction (0–255).
 - `fix16_sqrt(value)` — square root, floor of exact root; exact for every fix16 value since #301.
@@ -86,7 +89,7 @@ divider, which an interrupt handler must not).
 - `fix16_vec3_scale(scalar, *result)` — in-place scale.
 - `fix16_vec3_scaled(scalar, v, *result)` — scale into result.
 - `fix16_vec3_inline_dot(a, b)` — dot product via `mac.l` inline assembly.
-- `fix16_vec3_length(v0)` — length for any fix16 vector; saturates at `INT32_MAX`.
+- `fix16_vec3_length(v0)` — length for any fix16 vector, within ~1 step; saturates at `INT32_MAX`. No DIVU.
 - `fix16_vec3_sqr_length(v0)` — squared length; wraps past 181.0 (#136).
 - `fix16_vec3_normalize(v0)` — unit vector in place, within 0.63 steps. **Uses DIVU, not from interrupts.**
 - `fix16_vec3_normalized(v0, *result)` — unit vector into result. **Uses DIVU.**
