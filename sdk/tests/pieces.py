@@ -3,9 +3,9 @@
 #               JOBS_MAX of them, each piece's printed output held and printed whole in the input order, so a run with
 #               threads prints what a run with one thread prints, byte for byte, but for the lines of elapsed time
 #               (TIME_PREFIX). capture() is contextlib.redirect_stdout's job for one thread.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      09-12-2026
-# Modified:     09-12-2026
+# Modified:     01-01-2027 (0.1.1: JANUS_TEST_JOBS, for a machine that is the tests' alone)
 # Author:       Sebastian Toyos
 
 import concurrent.futures
@@ -20,13 +20,24 @@ import time
 # and other jobs share the machine.
 JOBS_MAX = 16
 
+# A machine that does nothing but the tests says here how many pieces it runs at once (sdk.yml, GitHub's runners). Half
+# the cores there is 1 on a Mac of 3: sgl_list's controls took 6159 s one by one, and the next run passed the 7200 s a
+# check may take.
+JOBS_VARIABLE = "JANUS_TEST_JOBS"
+
 # Every line that prints elapsed time starts with this. They are the only lines in which a run with threads and a run
 # with one thread differ (#612's Done when): a comparison drops them first (same_output()).
 TIME_PREFIX = "time: "
 
 
 def default_jobs():
-	"""Half the logical cores, at least 1 and at most JOBS_MAX: 16 on this machine's 32, 2 on a Mac with 4."""
+	"""JOBS_VARIABLE's number, at most JOBS_MAX; without it half the logical cores, at least 1 and at most JOBS_MAX: 16
+	on this machine's 32, 2 on a Mac with 4."""
+	said = os.environ.get(JOBS_VARIABLE)
+	if said:
+		if not said.isdecimal() or int(said) < 1:
+			raise SystemExit("%s: %r isn't a number of pieces, 1 or more" % (JOBS_VARIABLE, said))
+		return min(JOBS_MAX, int(said))
 	return max(1, min(JOBS_MAX, (os.cpu_count() or 2) // 2))
 
 

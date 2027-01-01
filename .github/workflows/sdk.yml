@@ -197,6 +197,10 @@ jobs:
           name: a-bin-sha256-${{ matrix.name }}
           path: build/a-bin-sha256.txt
 
+      # The runner is the checks' alone, so the tests' pieces take every core and not half (sdk/tests/pieces.py).
+      - name: Cores for the checks
+        run: echo "JANUS_TEST_JOBS=$(python3 -c 'import os; print(os.cpu_count())')" >> "$GITHUB_ENV"
+
       - name: Checks
         run: >
           python3 -u sdk/tests/ci_checks.py --cc "$HOST_CC"
