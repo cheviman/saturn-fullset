@@ -5,7 +5,13 @@
 #define FIX16_LUT_SIN_TABLE_SHIFT (10)
 #define FIX16_LUT_SIN_TABLE_COUNT (1024)
 
-static const fix16_t _lut_brads_sin[FIX16_LUT_SIN_TABLE_COUNT] __aligned(16) = {
+/* The file's own table, but where the one that includes it gives it another
+ * name that others link with (fix16_trig.c, on macOS) */
+#if !defined(FIX16_LUT_SIN_TABLE_STORAGE)
+#define FIX16_LUT_SIN_TABLE_STORAGE static const
+#endif
+
+FIX16_LUT_SIN_TABLE_STORAGE fix16_t _lut_brads_sin[FIX16_LUT_SIN_TABLE_COUNT] __aligned(16) = {
     /* Degree    0  0.00000f */ 0x00000000,
     /* Degree    1  0.00614f */ 0x00000192,
     /* Degree    2  0.01227f */ 0x00000324,

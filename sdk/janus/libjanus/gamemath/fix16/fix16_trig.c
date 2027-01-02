@@ -12,12 +12,20 @@
 
 #include <gamemath/fix16/fix16_trig.h>
 
+/* The table under the name fix16_trig.h's inline functions read it by (#1272). An alias, so that the table stays one and
+ * a program that doesn't call them is built as it was. macOS's object files have no aliases, and there gamemath is
+ * only built for the PC (sdk/host): the table itself takes the name. */
+#if defined(__APPLE__)
+#define FIX16_LUT_SIN_TABLE_STORAGE     const
+#define _lut_brads_sin                  __fix16_sin_table
+#endif
+
 #include "fix16_sin.inc"
 #include "fix16_atan.inc"
 
-/* The same table under the name fix16_trig.h's inline functions read it by (#1272). An alias, so that the table stays one
- * and a program that doesn't call them is built as it was. */
+#if !defined(__APPLE__)
 extern const fix16_t __fix16_sin_table[FIX16_LUT_SIN_TABLE_COUNT] __attribute__((alias("_lut_brads_sin")));
+#endif
 
 typedef uint32_t brad_t;
 
