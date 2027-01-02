@@ -18836,6 +18836,22 @@ The programs are the same byte for byte on the three systems.
 - **Mended in the checks**: `sgl_list.py` on the native ran its 74 discs one after another, each to its last frame: 35 minutes
   and, with `--wrong`, 60. They run at once and stop on the program's last line: 5 minutes each (#612, #621).
 
+### The heavy test of round n40 (02-01-2027)
+
+Cut to what the round touched, gamemath's fine sine (#1272) and libmic3d's documents (#1273): the SDK built whole on Windows, Linux and
+macOS, its programs compared, and the checks of gamemath, its headers and the documents.
+
+- **1,146 programs, byte for byte those of round n39** (6988fbaf3) on the three systems. So no program was run again: the
+  same bytes on the same emulator give the same frames and the same checks.
+- **The checks**: 16 of `ci_checks.py` on Windows, 14 on Linux and 12 on macOS, and `fix16_sin_fine.py` on the three, pass.
+- **What it found**: gamemath didn't build for the PC on macOS (`host.py`, `sgl_math_records.py --cc`). The sine table's public
+  name was an alias, and macOS's objects have none. There the table now takes the name itself. With that, Windows was built
+  again, and its programs are still n39's.
+- **What it cost**: 71 minutes, 52 of them the Mac's part, and 24 for Windows again after the mend. Round n39's checks alone took
+  3.2 hours.
+- **For the next**: a change in a library that is also built for the PC (`sdk/host`) runs `host.py` on the Mac before its commit.
+  It takes 9 seconds there, and here it would have saved the second build.
+
 ### A character drawn for a model's face, --bake (#699, 29-12-2026)
 
 - **Off by default** (Sebas): `satasset mesh --bake`, `BAKE` in `saturn_add_asset`. A textured face whose texture coordinates
